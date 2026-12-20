@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.view.KeyEvent
 import com.kusbakisi.core.Command
 import com.kusbakisi.core.Apps
+import com.kusbakisi.core.FeedPort
 import com.kusbakisi.core.ScreenPort
 import com.kusbakisi.core.Frame
 import com.kusbakisi.core.Item
@@ -22,7 +23,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-class PhonePlatform(private val ctx: Context, private val router: Router) : Platform, ScreenPort {
+class PhonePlatform(private val ctx: Context, private val router: Router) : Platform, ScreenPort, FeedPort {
+    private val app get() = ctx.applicationContext as KusApp
+    override fun foreground() = if (app.locked) null else KusService.instance?.rootInActiveWindow?.packageName?.toString()
+    override fun canListen() = app.wake != null
+    override fun manual(app: String) { this.app.manualPackage = app }
+    override fun intervalSeconds() = app.prefs.getInt("interval", 12)
+    override fun progress() = KusService.instance?.progress()
+    override suspend fun advance() = KusService.instance?.swipe("up") == true
     override fun snapshot() = KusService.instance?.tree?.snapshot()
     override fun perform(expected: Frame, item: Item, text: String?) =
         KusService.instance?.tree?.perform(expected, item, text) == true
@@ -47,6 +55,7 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
             "chrome_search" -> StepResult(start(Intent(Intent.ACTION_VIEW, Uri.parse(router.searchUrl(a))).setPackage(Apps.CHROME)))
             "directions" -> view("https://www.google.com/maps/dir/?api=1&destination=" + Uri.encode(a))
             "search" -> view(router.searchUrl(a))
+            "shorts" -> StepResult(start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/shorts/")).setPackage(Apps.YOUTUBE)))
             "yt_search" -> {
                 val url = router.youtubeSearchUrl(a)
                 try { StepResult(start(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(Apps.YOUTUBE))) }

@@ -90,7 +90,7 @@ class WakeService : Service() {
                 return@start
             }
             if (raw != null && !app.locked && !app.speaking) {
-                val command = if (direct && !approval) raw else gate.hear(raw, approval)
+                val command = if (direct && !approval) raw else gate.hear(raw, approval, app.manualPackage != null)
                 if (command != null && (approval == app.confirming || command == "dur")) {
                     app.activity?.transcript(command)
                     app.submit(command)
@@ -102,6 +102,7 @@ class WakeService : Service() {
 
     fun finishListening() {
         running = false
+        app.manualPackage = null
         handler.removeCallbacksAndMessages(null)
         input.close()
         if (app.wake === this) app.wake = null

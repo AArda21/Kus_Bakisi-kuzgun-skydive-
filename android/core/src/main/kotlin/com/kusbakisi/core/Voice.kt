@@ -5,7 +5,7 @@ class WakeGate(private val clock: () -> Long = { System.nanoTime() / 1_000_000 }
     private val prefix = Regex("""^(?:hey\s+)?ku[şs](?:[!,:.?\s]+|$)""", RegexOption.IGNORE_CASE)
     private val router = Router()
 
-    fun hear(raw: String, confirming: Boolean = false): String? {
+    fun hear(raw: String, confirming: Boolean = false, manual: Boolean = false): String? {
         val now = clock()
         val text = raw.trim()
         val awake = prefix.containsMatchIn(text)
@@ -18,6 +18,7 @@ class WakeGate(private val clock: () -> Long = { System.nanoTime() / 1_000_000 }
             "hayir" -> "hayır"
             else -> null
         }
+        if (manual && Text.fold(command) == "kaydir") return "kaydır"
         if (awake && command.isEmpty()) { armedUntil = now + 6_000; return null }
         if ((!awake && !armed) || FastCommands.ignore(command)) return null
         return command

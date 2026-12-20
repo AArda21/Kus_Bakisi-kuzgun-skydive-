@@ -56,6 +56,19 @@ class KusService : AccessibilityService() {
         return ok && (withTimeoutOrNull(2000) { done.await() } ?: false)
     }
 
+    // Erişilebilirlikte yalnızca görünür medya ilerleme çubuğunun oranı kullanılır.
+    fun progress(): Float? {
+        val root = rootInActiveWindow ?: return null
+        val pkg = root.packageName?.toString() ?: return null
+        for (id in listOf("progress", "seek_bar", "player_progress", "reel_progress_bar")) {
+            val n = root.findAccessibilityNodeInfosByViewId("$pkg:id/$id").singleOrNull() ?: continue
+            if (n.isPassword || !n.isVisibleToUser) continue
+            val range = n.rangeInfo ?: continue
+            if (range.max > range.min) return (range.current - range.min) / (range.max - range.min)
+        }
+        return null
+    }
+
     internal val tree by lazy { LocalTree(this) }
     private var reading: TextView? = null
 

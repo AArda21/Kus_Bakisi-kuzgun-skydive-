@@ -79,6 +79,8 @@ object Safety {
                 if (m != null && m.groupValues[2].toInt() in 1..50 && m.groupValues[3].toInt() in 2..60) allow() else deny("swipe next|prev <1-50> <2-60 sn>")
             }
             "nav" -> if (a in setOf("back", "home", "recents", "notifications", "screenshot")) allow() else deny("geçersiz gezinme")
+            "shorts" -> if (a.isEmpty()) allow() else deny("geçersiz kısayol")
+            "feed" -> if (FeedLanguage.valid(a)) allow() else deny("kaydırma aralığı geçersiz")
             "learning" -> when (a) {
                 "on", "off" -> Decision(Action.CONFIRM, "Yerel uygulama, gün ve saat kaydı " + if (a == "on") "açılsın mı?" else "kapatılsın mı?")
                 "clear" -> Decision(Action.CONFIRM, "Öğrenilmiş uygulama sayaçları silinsin mi?")

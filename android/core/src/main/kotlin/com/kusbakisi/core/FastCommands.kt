@@ -16,7 +16,7 @@ internal object FastCommands {
     fun ignore(text: String) = Text.fold(text) in noise
 
     fun gesture(text: String): Command? {
-        val folded = Text.fold(text).replace(lead, "")
+        val folded = Text.fold(text).replace(lead, "").removePrefix("ekrani ")
         gestures[folded]?.let { return it }
         if (folded.length !in 6..16 || negative.containsMatchIn(folded)) return null
         return gestures.filterKeys { oneEdit(it, folded) }.values.distinct().singleOrNull()

@@ -231,6 +231,13 @@ class MainActivity : Activity() {
                 app.prefs.edit().putBoolean("voice", !voice).apply()
             }
         }
+        option("Video geçiş aralığı • " + app.prefs.getInt("interval", 12) + " sn") {
+            val seconds = listOf(3, 5, 8, 12, 20, 30, 60)
+            AlertDialog.Builder(this).setTitle("Video süresi görünmüyorsa")
+                .setItems(seconds.map { "$it saniye" }.toTypedArray()) { _, index ->
+                    app.setting("Kaydırma aralığı değişsin mi?") { app.prefs.edit().putInt("interval", seconds[index]).apply() }
+                }.show()
+        }
         option("Gemini ve Groq anahtarları") { keys() }
         option(if (app.patterns.learning) "Öğrenmeyi kapat" else "Öğrenmeyi aç") {
             app.submit(if (app.patterns.learning) "öğrenmeyi kapat" else "öğrenmeyi aç")

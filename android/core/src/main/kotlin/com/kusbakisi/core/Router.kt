@@ -64,7 +64,22 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
 
     fun isStop(text: String): Boolean {
         val n = Text.normalize(WAKE.replaceFirst(text.trim(), ""))
-        return "dur" in n.split(" ") || n in setOf("dur", "dur dur", "bekle", "iptal", "iptal et", "durdur", "hepsini durdur", "vazgeç", "yeter")
+        return "dur" in FeedLanguage.stopText(n).split(" ") || n in setOf("dur", "dur dur", "bekle", "iptal", "iptal et", "durdur", "hepsini durdur", "vazgeç", "yeter")
+    }
+
+    /** Yalnızca tüm cümleyi kapsayan, düşük riskli son çare. */
+    fun hint(text: String): Command? {
+        val n = Text.fold(text)
+        if (Safety.isRisky(n) || !Safety.mayPlan(n)) return null
+        val plain = n.replace(Regex("^(?:ya |acaba |su |lutfen |bir )+"), "")
+            .replace(Regex("(?: misin| musun| acaba| lutfen)+$"), "")
+        return when (plain) {
+            "sesi biraz kisabilir", "sesi azicik kis" -> Command("volume", "down 3")
+            "sesi biraz acabilir", "sesi azicik artir" -> Command("volume", "up 3")
+            "geri donebilir" -> Command("nav", "back")
+            "ana ekrana gecebilir" -> Command("nav", "home")
+            else -> FastCommands.gesture(plain)
+        }
     }
 
     fun route(text: String): List<Command>? {
@@ -75,6 +90,7 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         AppCommands.outgoing(raw)?.let { return listOf(it) }
         TYPE.matchEntire(raw)?.let { return listOf(Command("type", it.groupValues[1].trim())) }
         NOTE_ADD.matchEntire(raw)?.let { return listOf(Command("note_add", it.groupValues[1].trim())) }
+        FeedLanguage.parse(raw)?.let { return it }
         val low = Text.normalize(raw)
         when (low) {
             "notlarımı oku", "notlarımı listele", "notlarımı göster", "notları oku" -> return listOf(Command("note_list"))

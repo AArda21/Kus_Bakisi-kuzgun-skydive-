@@ -24,6 +24,7 @@ class KusApp : Application() {
     val confirming get() = pending != null
     val locked get() = getSystemService(KeyguardManager::class.java).isDeviceLocked
     val speaking get() = engine?.isSpeaking == true
+    var manualPackage: String? = null
     var activity: MainActivity? = null
     var wake: WakeService? = null
     var result = "Komutunu söyle veya yaz."
@@ -93,6 +94,14 @@ class KusApp : Application() {
             return
         }
         if (router.isNoise(raw)) return
+        val manual = manualPackage
+        if (manual != null && Text.fold(raw) == "kaydir") {
+            if (manual != KusService.instance?.rootInActiveWindow?.packageName?.toString()) {
+                manualPackage = null
+                say("Uygulama değişti. Kaydırma durdu.")
+                return
+            }
+        } else manualPackage = null
         job?.cancel()
         engine?.stop()
         KusService.instance?.clearReading()
@@ -147,6 +156,7 @@ class KusApp : Application() {
     }
 
     fun stop() {
+        manualPackage = null
         pending?.complete(false)
         job?.cancel()
         controller.stop()

@@ -64,7 +64,7 @@ class Controller(
         val ticket = ++generation
         val local = router.route(text)
         val mode = local?.singleOrNull()?.takeIf { it.verb == "mode" }
-        val cmds = if (mode != null) {
+        val planned = if (mode != null) {
             preferences?.mode(mode.arg) ?: run {
                 say(if (mode.arg == "her zamanki modum") preferences?.suggest() ?: "Öğrenme kapalı." else "Bu mod kayıtlı değil.")
                 return
@@ -73,7 +73,8 @@ class Controller(
             try { planner.plan(text) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         } else null
         if (ticket != generation) return
-        if (cmds.isNullOrEmpty()) { say("Komutu anlayamadım."); return }
+        val cmds = planned ?: router.hint(text)?.let { listOf(it) }
+        if (cmds.isNullOrEmpty()) { say("Hangi uygulamada ne yapayım?"); return }
         if (cmds.size > MAX_STEPS) { say("Adım sınırı aşıldı."); return }
         val screen = (platform as? ScreenPort)?.let {
             ScreenFlow(it, sleep, { reason -> approve(reason, ticket) }) { generation == ticket }
@@ -115,6 +116,12 @@ class Controller(
             if (Safety.check(cmd).action == Action.DENY) return false
         }
         when (cmd.verb) {
+            "feed" -> {
+                val target = platform as? FeedPort ?: return false
+                val result = FeedLoop(target).run(cmd.arg, { ticket == generation }, sleep)
+                if (result.detail.isNotEmpty() && ticket == generation) say(result.detail)
+                return result.ok
+            }
             "learning" -> {
                 val local = preferences ?: return false
                 say(when (cmd.arg) {
