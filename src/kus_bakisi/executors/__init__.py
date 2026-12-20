@@ -15,3 +15,21 @@ class StepResult:
 
 class Executor(Protocol):
     async def run(self, cmd: Command) -> StepResult: ...
+
+
+CHROME_VERBS = frozenset({"open", "search", "click", "click_nth", "type", "switch_tab", "close_tab", "scroll"})
+WINDOWS_VERBS = frozenset({"launch", "key", "wait"})
+
+
+class Dispatcher:
+    def __init__(self, chrome: Executor, windows: Executor):
+        self.chrome, self.windows = chrome, windows
+
+    async def run(self, cmd: Command) -> StepResult:
+        if cmd.verb in CHROME_VERBS:
+            return await self.chrome.run(cmd)
+        if cmd.verb in WINDOWS_VERBS:
+            return await self.windows.run(cmd)
+        if cmd.verb == "done":
+            return StepResult(True)
+        return StepResult(False, f"bilinmeyen komut: {cmd.verb}")
