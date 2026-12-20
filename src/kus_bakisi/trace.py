@@ -1,0 +1,44 @@
+"""Olay izi: her adımın ne olduğunu yerelde JSONL olarak tutar (hata ayıklama ve yeniden oynatma için).
+
+Gizlilik: yazılan metin, pano ve benzeri içerik ASLA kaydedilmez; yalnızca eylem türü, uzunluk ve sonuç.
+Dosya yalnızca bu bilgisayarda kalır, hiçbir sağlayıcıya gönderilmez.
+"""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+SENSITIVE_VERBS = {"type", "clipboard_set", "clipboard_paste", "note_add", "say", "share_text", "key_text"}
+MAX_ARG = 80
+
+
+def redact(verb: str, arg: str) -> str:
+    """Hassas fiillerde içeriği gizle (yalnızca uzunluk), diğerlerinde kısalt."""
+    if verb in SENSITIVE_VERBS:
+        return f"<{len(arg)} karakter>"
+    return arg if len(arg) <= MAX_ARG else arg[:MAX_ARG] + "…"
+
+
+class Trace:
+    def __init__(self, path: str | Path | None = None, max_bytes: int = 512_000):
+        self.path = Path(path) if path else None
+        self.max_bytes = max_bytes
+
+    def add(self, kind: str, verb: str = "", arg: str = "", outcome: str = "") -> dict:
+        ev = {"t": round(time.time(), 2), "kind": kind, "verb": verb, "arg": redact(verb, arg), "outcome": outcome}
+        if self.path:
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                if self.path.exists() and self.path.stat().st_size > self.max_bytes:
+                    self.path.replace(self.path.with_suffix(".old"))
+                with self.path.open("a", encoding="utf-8") as f:
+                    f.write(json.dumps(ev, ensure_ascii=False) + "\n")
+            except OSError:
+                pass
+        return ev
+
+
+def is_loop(history: list[tuple[str, str]], window: int = 3) -> bool:
+    """Son `window` adım aynı (fiil, argüman) ise döngü: ajan aynı şeyi tekrarlıyor."""
+    return len(history) >= window and len(set(history[-window:])) == 1

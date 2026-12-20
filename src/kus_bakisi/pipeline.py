@@ -5,6 +5,7 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Literal
 
+from .trace import is_loop
 from .commands import Command, format_command, parse_line
 from .executors import StepResult
 from .providers import AllProvidersFailed, ProviderError
@@ -18,6 +19,15 @@ from .vision import ScreenCapture
 Confirm = Callable[[str], Awaitable[bool]]
 NO_MODEL_MSG = "Model şu an yok, yalnızca basit komutlar çalışır"
 MAX_ROUNDS = 8
+MAX_ROUNDS_COMPLEX = 12
+_CONNECTORS = {"sonra", "ardından", "ardindan", "ve", "sonrasında", "ayrıca", "ondan", "bitince"}
+
+
+def rounds_for(text: str) -> int:
+    """Basit işte hız (8 tur); uzun/çok adımlı işte daha çok tur (en çok 12, sabit üst sınır)."""
+    toks = normalize(text).split()
+    return MAX_ROUNDS_COMPLEX if len(toks) >= 12 or sum(t in _CONNECTORS for t in toks) >= 2 else MAX_ROUNDS
+
 MAX_STEPS = 20
 MAX_TIMERS = 10
 MAX_LOOK_STEPS = 8
@@ -601,7 +611,8 @@ class Pipeline:
         failure: str | None = None
         replanned = False
         verified = False
-        for _ in range(MAX_ROUNDS):
+        limit = rounds_for(text)
+        for _ in range(limit):
             kw = {"history": history} if history else {}
             gen = self.planner.plan(text, self.watcher.snapshot(), failure, **kw)
             restart: str | None = None
@@ -622,6 +633,9 @@ class Pipeline:
                         notes.pop()
                         break
                     history.append((cmd, res.observation))
+                    if is_loop([(c.verb, c.arg) for c, _ in history]):
+                        notes.append("Aynı adımı tekrar tekrar deniyorum, durdum.")
+                        return "failed"
                     if res.observation:
                         restart = "observe"
                         break
@@ -654,7 +668,7 @@ class Pipeline:
             replanned = True
             failure = restart
         else:
-            notes.append(f"Tur sınırına ({MAX_ROUNDS}) ulaşıldı.")
+            notes.append(f"Tur sınırına ({limit}) ulaşıldı.")
             return "failed"
         if getattr(self.vision, "enabled", False) and self.screenshot_fn:
             # İlk plan ve yeniden planlama zaten denendi. Aynı hataya tek hak kaldı.
