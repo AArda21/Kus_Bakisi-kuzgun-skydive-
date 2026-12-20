@@ -63,6 +63,10 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
             "click_text" -> KusService.instance?.let { StepResult(it.clickText(a), "'$a' yazılı öğe ekranda bulunamadı") } ?: noService
             "type" -> KusService.instance?.let { s -> s.typeText(a)?.let { StepResult(false, it) } ?: StepResult(true) } ?: noService
             "notify" -> { notify(a); StepResult(true) }
+            "share_text" -> try {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, a).putExtra(Intent.EXTRA_SUBJECT, "Proje notları")
+                ctx.startActivity(Intent.createChooser(send, "Notları paylaş").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); StepResult(true)
+            } catch (e: Exception) { StepResult(false, "Paylaşma ekranı açılamadı") }
             else -> StepResult(false, "Desteklenmeyen komut: ${cmd.verb}")
         }
     }

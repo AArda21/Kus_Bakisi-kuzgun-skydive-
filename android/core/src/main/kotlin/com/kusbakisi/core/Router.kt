@@ -94,6 +94,10 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         private val NEAREST = Regex("^en yakın ([\\p{L} ]{3,30}?)(?: nerede| neresi| bul| göster)?$")
         private val POSITIONAL = Regex("^(?:en )?(?:sağdaki|soldaki|üstteki|alttaki|ortadaki|üsttekı|yukarıdaki|aşağıdaki|ilk|son)\\b")
         private val PRONOUNS = setOf("şunu", "bunu", "onu", "şu", "bu", "o")
+        private val SITE_SUFFIX = Regex("^(spotify|youtube|tiktok|yt|vikipedi)(?:['’]?(?:da|de|dan|den|ta|te|tan|ten|ya|ye|yi|yı|ı|i))$")
+        private val GENERIC_MUSIC = setOf("şarkı", "şarkıyı", "şarkısı", "şarkılar", "müzik", "müziği", "müzikler", "parça", "parçayı", "bir", "bi", "herhangi", "rastgele", "bişey", "bir şey")
+        private val PLAY_SOMETHING = listOf(Command("open_app", "spotify"), Command("wait", "3"), Command("media", "play"))
+        private val PROJ_NAMED = Regex("^(.{2,40}?) (?:projesi|projemi|projem|projesini) (?:için |hakkında |ile ilgili )?(?:not tut|notları tut|notlarını tut|konuşalım|konuş|başlat|aç)$")
         private val ALARM2 = Regex("^alarm (?:kur|ayarla|koy) (?:yarın )?(sabah|akşam|öğlen|öğle|gece)?\\s*(?:saat )?(\\d{1,2})(?:[:.](\\d{2}))?$")
         private val CLOCK = Regex("^(?:saat )?(\\d{1,2})[:.](\\d{2})\\s*['’]?\\s*(?:de|da|te|ta)?\\s+(?:bana |beni )?(?:hatırlat|uyar)(?:\\s*[:,]\\s*(.+))?$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         private val TIMER = Regex("^(\\d{1,3})\\s+(saniye|sn|dakika|dk|saat)\\s+sonra\\s+(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
@@ -113,6 +117,20 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         private val ORDINAL = Regex("(?:(birinci|ilk|ikinci|üçüncü|dördüncü|beşinci|altıncı|yedinci|sekizinci|dokuzuncu|onuncu)|(\\d{1,2})(?:\\.|\\s*numaralı|\\s*ncı|\\s*inci)?)(?: (?:sıradaki|öğeyi|öğe|videoyu|video|sonucu|sonuç|şarkıyı|şarkı|bağlantıyı|bağlantı))* (?:aç|tıkla|seç|bas|oynat|izle)")
         private val LEAD = Regex("^(?:ardından|ve sonra|sonra) ")
         private val SPLIT_WORDS = Regex("\\s+(?:ardından|ve sonra|sonra)\\s+|(?<=\\s(?:aç|git|ara|izle|çal|oynat|kapat|bul|artır|kıs|tıkla|bas)) ve\\s+")
+    }
+
+    private fun projectPhrase(n: String): List<Command>? {
+        if (n in setOf("proje notu tut", "proje notları tut", "proje notlarını tut", "proje notu tutalım", "proje notları tutalım", "proje konuşması başlat",
+                "proje hakkında konuşalım", "projem hakkında konuşalım", "proje notu al", "proje notları al", "projemi konuşalım", "proje not tut")) return listOf(Command("proj_start", ""))
+        PROJ_NAMED.matchEntire(n)?.let { return listOf(Command("proj_start", it.groupValues[1].trim())) }
+        if (n in setOf("projeyi bitir", "proje notunu bitir", "proje konuşmasını bitir", "konuşmayı bitir", "sohbeti bitir", "sohbet bitti", "projeyi kapat", "sohbeti kapat", "tamam bitti")) return listOf(Command("proj_end"))
+        if (n in setOf("proje notlarını oku", "proje notlarını göster", "proje notlarını listele", "proje notlarım neler", "projenin notlarını oku")) return listOf(Command("proj_read"))
+        if (n in setOf("projelerim", "projelerimi listele", "projelerimi göster", "hangi projelerim var")) return listOf(Command("proj_list"))
+        if (n in setOf("notları githuba yolla", "proje notlarını githuba yolla", "notları githuba gönder", "notları githuba at", "projeyi githuba yolla", "notları githuba yükle", "proje notlarını githuba gönder")) return listOf(Command("proj_push"))
+        if (n in setOf("notları paylaş", "proje notlarını paylaş", "notları obsidiana aktar", "proje notlarını obsidiana aktar", "notları obsidiana gönder", "projeyi paylaş")) return listOf(Command("proj_share"))
+        if (n in setOf("seninle konuşmak istiyorum", "claude ile konuş", "claude ile konuşalım", "benimle sohbet et", "sohbet moduna geç", "sohbet başlat", "konuşalım", "sohbet edelim",
+                "seninle sohbet etmek istiyorum", "seninle konuşalım", "sohbet modu", "benimle konuş")) return listOf(Command("chat_start"))
+        return null
     }
 
     fun isStop(text: String): Boolean {
@@ -145,6 +163,7 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         if (Text.normalize(raw) in setOf("modlarımı listele", "modlarımı göster", "modlarım neler")) return listOf(Command("wf_list"))
         if (Regex("^(?:yeni )?(?:mod|otomasyon|rutin|kısayol) (?:ekle|oluştur|yap|kur)$").matches(Text.normalize(raw)))
             return listOf(Command("say", "Tamam. Şöyle söyle: \"ders modunu kaydet: sesi yüzde 10 yap, notlar uygulamasını aç\". Sonra \"ders modunu çalıştır\" demen yeter."))
+        projectPhrase(Text.normalize(raw))?.let { return it }
         NOTE_ADD.matchEntire(raw)?.let { return listOf(Command("note_add", it.groupValues[1].trim())) }
         val low = Text.normalize(raw)
         when (low) {
@@ -296,7 +315,7 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
     }
 
     private fun clause(n0: String): List<Command>? {
-        val n = n0.split(" ").filter { it !in FILLERS }.joinToString(" ")
+        val n = n0.split(" ").filter { it !in FILLERS }.mapIndexed { i, w -> if (i == 0) SITE_SUFFIX.matchEntire(w)?.groupValues?.get(1) ?: w else w }.joinToString(" ")
         if (n.isEmpty()) return null
         if (n in setOf("ekranda ne var", "ekranı oku", "ekranda neler var", "ekrana bak")) return listOf(Command("screen_read"))
         ORDINAL.matchEntire(n)?.let { m ->
@@ -381,7 +400,9 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         // "youtube'dan enes batur aç", "spotify'da tarkan çal", "gumball videoları aç"
         if (t.size >= 3 && t.last() in QVERBS && t[0] in QSITES) {
             val rest = t.drop(1).let { if (it.firstOrNull() in PARTICLES) it.drop(1) else it }
-            val q = rest.filter { it !in QFILL }.joinToString(" ")
+            val q0 = rest.filter { it !in QFILL }
+            val q = q0.filter { it !in GENERIC_MUSIC }.joinToString(" ")
+            if (q.isEmpty() && q0.isNotEmpty() && QSITES.getValue(t[0]) == "sp") return PLAY_SOMETHING        // "spotifydan şarkı aç": arama yapma, bir şey çal
             if (q.isNotEmpty() && q !in APP_WORDS) {
                 val enc = java.net.URLEncoder.encode(q, "UTF-8")
                 return listOf(when (QSITES.getValue(t[0])) {
@@ -397,6 +418,7 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
             val q = t.filter { it !in QFILL }.joinToString(" ")
             if (q.isNotEmpty()) return listOf(Command("yt_search", q))
         }
+        if (t.isNotEmpty() && t.last() in setOf("aç", "çal", "oynat", "başlat", "dinle") && t.dropLast(1).isNotEmpty() && t.dropLast(1).all { it in GENERIC_MUSIC }) return PLAY_SOMETHING
         if (t.size >= 2 && t.last() == "çal") {
             val body = t.dropLast(1)
             val q = (body.indexOf("aç").takeIf { it in 0 until body.size - 1 }?.let { body.drop(it + 1) } ?: body).joinToString(" ")

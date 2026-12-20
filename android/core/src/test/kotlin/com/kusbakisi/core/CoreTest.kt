@@ -354,7 +354,7 @@ class PlannerTest {
     }
 
     @Test fun autoswipeRunsUntilStop() = runBlocking {
-        val ran = mutableListOf<Command>(); val said = mutableListOf<String>()
+        val ran = java.util.concurrent.CopyOnWriteArrayList<Command>(); val said = java.util.concurrent.CopyOnWriteArrayList<String>()
         val p = object : Platform { override suspend fun run(cmd: Command): StepResult { ran += cmd; return StepResult(true) } }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         var ticks = 0
@@ -670,5 +670,84 @@ class VoiceprintTest {
     @Test fun stopOnlyAcceptsPureStopWords() {
         assertTrue(Voiceprint.isStopOnly("dur")); assertTrue(Voiceprint.isStopOnly("dur dur")); assertTrue(Voiceprint.isStopOnly("yeter")); assertTrue(Voiceprint.isStopOnly("dur yeter"))
         assertFalse(Voiceprint.isStopOnly("dur diyene kadar kaydır")); assertFalse(Voiceprint.isStopOnly("")); assertFalse(Voiceprint.isStopOnly("[unk] dur")); assertFalse(Voiceprint.isStopOnly("dur dur dur dur"))
+    }
+}
+
+class SpotifyTest {
+    private val r = Router()
+    private fun v(s: String) = r.route(s)?.joinToString(";") { it.verb + " " + it.arg }?.trim()
+    private val play = "open_app spotify;wait 3;media play"
+    @Test fun genericSongDoesNotBecomeSearchText() {
+        for (s in listOf("spotifydan şarkı aç", "spotify'dan şarkı aç", "spotifydan bir şarkı aç", "spotify dan şarkı aç", "spotifyda müzik aç", "spotifydan şarkı çal", "şarkı aç", "bir şarkı çal", "müzik çal"))
+            assertEquals(play, v(s), s)
+    }
+    @Test fun realQueryStillSearches() {
+        assertEquals("open_url https://open.spotify.com/search/tarkan", v("spotifydan tarkan aç"))
+        assertEquals("open_url https://open.spotify.com/search/tarkan", v("spotifydan tarkan şarkısı aç"))
+        assertEquals("open_url https://open.spotify.com/search/rahatlat%C4%B1c%C4%B1", v("spotifyda rahatlatıcı şarkı aç"))
+    }
+    @Test fun attachedSuffixOnOtherSites() { assertEquals("yt_search enes batur", v("youtubedan enes batur aç")); assertEquals("media play", v("müziği aç")) }
+}
+
+class ProjectTalkTest {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    private class Model(val replies: MutableList<String>) : ChatModel {
+        val systems = mutableListOf<String>(); val users = mutableListOf<String>()
+        override val trainsOnData = false
+        override suspend fun complete(system: String, user: String): String? { systems += system; users += user; return replies.removeFirstOrNull() }
+    }
+    private val noop = object : Platform { override suspend fun run(cmd: Command) = StepResult(true) }
+    @Test fun routerPhrases() {
+        val r = Router()
+        assertEquals(listOf(Command("proj_start", "")), r.route("proje notları tut"))
+        assertEquals(listOf(Command("proj_start", "kuş bakışı")), r.route("kuş bakışı projesi için not tut"))
+        assertEquals(listOf(Command("proj_end")), r.route("projeyi bitir")); assertEquals(listOf(Command("proj_push")), r.route("notları githuba yolla"))
+        assertEquals(listOf(Command("chat_start")), r.route("seninle konuşmak istiyorum"))
+    }
+    @Test fun parseSplitsNotesFromSpeech() {
+        val (s, n) = ProjectTalk.parse("Güzel fikir, ilk sürümü küçük tut.\nNOT: İlk sürüm: sadece giriş ekranı\n- NOT: Karar: Kotlin kullanılacak\nSonra test ederiz.")
+        assertEquals("Güzel fikir, ilk sürümü küçük tut. Sonra test ederiz.", s); assertEquals(listOf("İlk sürüm: sadece giriş ekranı", "Karar: Kotlin kullanılacak"), n)
+    }
+    @Test fun askNameThenTalkAndSaveNotes() = runBlocking {
+        val said = mutableListOf<String>(); val store = MemoryProjects()
+        val model = Model(mutableListOf("Bence önce giriş ekranı. Hedef kitle kim?\nNOT: Önce giriş ekranı yapılacak"))
+        val c = Controller(Router(), noop, MemoryNotes(), scope, { true }, { said += it }, agentModel = model, projects = store)
+        c.handle("proje notları tut"); assertTrue(said.last().contains("Hangi proje")); assertTrue(c.talking)
+        c.handle("Kuzgun Asistan"); assertTrue(said.last().contains("Kuzgun Asistan"))
+        c.handle("önce giriş ekranını yapmayı düşünüyorum")
+        assertTrue(said.any { it.contains("Hedef kitle kim") }); assertTrue(store.read("Kuzgun Asistan").contains("Önce giriş ekranı yapılacak"))
+        assertTrue(model.systems.single().contains("Kuzgun Asistan")); assertTrue(model.users.single().contains("giriş ekranını"))
+        c.handle("projeyi bitir"); assertFalse(c.talking)
+    }
+    @Test fun secretsNeverReachModelOrNotes() = runBlocking {
+        val said = mutableListOf<String>(); val store = MemoryProjects(); val model = Model(mutableListOf("tamam\nNOT: parolam 1234"))
+        val c = Controller(Router(), noop, MemoryNotes(), scope, { true }, { said += it }, agentModel = model, projects = store)
+        c.handle("deneme projesi için not tut"); c.handle("parolam kuzgun123 bunu yaz"); assertTrue(model.users.isEmpty())
+        c.handle("bugün bir karar verdik"); assertFalse(store.read("deneme").contains("parolam"))
+    }
+    @Test fun stopLeavesTalkMode() = runBlocking {
+        val c = Controller(Router(), noop, MemoryNotes(), scope, { true }, {}, agentModel = Model(mutableListOf()), projects = MemoryProjects())
+        c.handle("seninle konuşmak istiyorum"); assertTrue(c.talking); c.handle("dur"); assertFalse(c.talking)
+    }
+    @Test fun githubPushUsesShaAndConfirm() = runBlocking {
+        val calls = mutableListOf<String>()
+        val http = object : Http {
+            override suspend fun post(url: String, headers: Map<String, String>, body: String): String? = null
+            override suspend fun request(method: String, url: String, headers: Map<String, String>, body: String): String? {
+                calls += "$method $url"; if (method == "GET") return """{"sha":"0123456789abcdef0123456789abcdef01234567"}"""
+                assertTrue(body.contains("\"sha\":\"0123456789abcdef0123456789abcdef01234567\"")); assertEquals("Bearer tok", headers["Authorization"]); return "{}"
+            }
+        }
+        val gh = GitHubSync(http, { "tok" }, { "AArda21/notlar" })
+        assertEquals("Notlar GitHub'a yazıldı: AArda21/notlar/Projeler/kuzgun-asistan.md", gh.push("Kuzgun Asistan", "# a\n"))
+        assertEquals(2, calls.size)
+        var asked = 0; val said = mutableListOf<String>(); val store = MemoryProjects().also { it.append("p", "n1") }
+        val c = Controller(Router(), noop, MemoryNotes(), scope, { asked++; false }, { said += it }, projects = store, github = gh)
+        c.handle("notları githuba yolla"); assertEquals(1, asked); assertEquals(2, calls.size)   // onay verilmedi: yazılmadı
+        assertEquals("Safety", if (Safety.check(Command("proj_push")).action == Action.CONFIRM) "Safety" else "x")
+    }
+    @Test fun noKeyMeansHelpfulMessage() = runBlocking {
+        val said = mutableListOf<String>(); val c = Controller(Router(), noop, MemoryNotes(), scope, { true }, { said += it }, projects = MemoryProjects())
+        c.handle("seninle konuşmak istiyorum"); assertTrue(said.last().contains("anahtar")); assertFalse(c.talking)
     }
 }

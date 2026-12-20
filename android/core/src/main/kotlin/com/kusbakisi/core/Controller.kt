@@ -50,7 +50,13 @@ class Controller(
     private val workflows: WorkflowStore? = null,
     private val agentModel: ChatModel? = null,
     private val facts: FactStore? = null,
+    private val projects: ProjectStore? = null,
+    private val github: GitHubSync? = null,
 ) {
+    /** Sesli sohbet: name != null ise proje sohbeti (notlar tutulur), değilse düz sohbet. */
+    private class Talk(var name: String?, var awaitName: Boolean = false) { val turns = ArrayDeque<String>() }
+    @Volatile private var talk: Talk? = null
+    val talking: Boolean get() = talk != null
     private val timers = mutableListOf<Job>()
     private val history = ArrayDeque<String>()
     private fun remember(line: String) { history.addLast(line.take(200)); while (history.size > 12) history.removeFirst() }
@@ -80,7 +86,7 @@ class Controller(
     val pendingTimers: Int get() { timers.removeAll { !it.isActive }; return timers.size }
 
     fun stop() {
-        stopped = true
+        stopped = true; talk = null
         auto?.cancel(); auto = null
         timers.forEach { it.cancel() }
         timers.clear()
@@ -90,6 +96,7 @@ class Controller(
         if (router.isStop(text)) { stop(); say("Durdum."); return }
         stopped = false
         if (router.clean(text).isEmpty()) return            // yalnızca kendi sesimizin yankısı: sessizce yoksay
+        if (talk != null && router.route(text)?.singleOrNull()?.verb != "proj_end") { talkTurn(text); return }
         val past = history.toList()
         remember("Sen: ${text.take(200)}")
         // Uzun/karışık cümlelerde önce yapay zekâ anlasın; kısa net komutlar modelsiz ve anında.
@@ -130,6 +137,7 @@ class Controller(
             if (Safety.check(cmd).action == Action.DENY) return false
         }
         when (cmd.verb) {
+            "proj_start", "chat_start", "proj_end", "proj_read", "proj_list", "proj_push", "proj_share" -> return projectVerb(cmd)
             "say" -> { say(cmd.arg); return true }
             "notify" -> { say(cmd.arg); platform.run(cmd); return true }
             "note_add" -> { say(if (notes.add(cmd.arg)) "Not eklendi." else "Not eklenemedi."); return true }
@@ -216,6 +224,76 @@ class Controller(
         if (!r.ok) { if (!(cmd.verb == "open_app" && agentReady())) say(r.detail.ifEmpty { "İşlem yapılamadı." }) }   // uygulama bulunamadıysa ajan ekrandan çözer
         else if (r.detail.isNotEmpty()) say(r.detail)
         return r.ok
+    }
+
+    private suspend fun projectVerb(cmd: Command): Boolean {
+        val store = projects
+        if (store == null && cmd.verb.startsWith("proj")) { say("Proje notları bu sürümde yok."); return false }
+        fun current(): String? = talk?.name ?: store?.names()?.lastOrNull()
+        when (cmd.verb) {
+            "chat_start" -> {
+                if (agentModel?.ready() != true) { say("Sohbet için ⚙ Ayarlar'a Groq ya da Claude anahtarı gir."); return false }
+                talk = Talk(null); say("Buradayım, konuşalım. Bitirince \"sohbeti bitir\" de.")
+            }
+            "proj_start" -> {
+                if (agentModel?.ready() != true) { say("Proje sohbeti için ⚙ Ayarlar'a Groq ya da Claude anahtarı gir."); return false }
+                val name = cmd.arg.trim().take(40)
+                if (name.isEmpty()) { talk = Talk(null, awaitName = true); say("Hangi proje? Adını söyle.") }
+                else if (Safety.secretReason(name).isNotEmpty()) { say("Bu ad olmaz."); return false }
+                else startProject(name, store!!)
+            }
+            "proj_end" -> {
+                val t = talk
+                if (t == null) say("Açık bir sohbet yok.")
+                else { talk = null; say(if (t.name != null) "${t.name} sohbeti bitti. Notlar telefonda kayıtlı; \"notları githuba yolla\" ya da \"notları paylaş\" diyebilirsin." else "Sohbet bitti.") }
+            }
+            "proj_read" -> { val n = current(); if (n == null) say("Henüz proje notu yok.") else say(store!!.read(n).lines().filter { it.startsWith("- ") }.takeLast(12).joinToString(". ") { it.drop(2) }.ifEmpty { "$n için not yok." }) }
+            "proj_list" -> say(store!!.names().joinToString(", ").ifEmpty { "Henüz proje yok." })
+            "proj_push" -> {
+                val n = current() ?: run { say("Henüz proje notu yok."); return false }
+                if (github == null || !github.configured()) { say("GitHub için ⚙ Ayarlar'a anahtar ve \"kullanıcı/depo\" gir."); return false }
+                say(github.push(n, store!!.read(n)))
+            }
+            "proj_share" -> {
+                val n = current() ?: run { say("Henüz proje notu yok."); return false }
+                val r = platform.run(Command("share_text", store!!.read(n).take(20_000)))
+                if (!r.ok) say(r.detail.ifEmpty { "Paylaşılamadı." }) else say("Paylaşma ekranı açıldı; Obsidian'ı ya da Notlar'ı seç.")
+                return r.ok
+            }
+        }
+        return true
+    }
+
+    private fun startProject(name: String, store: ProjectStore) {
+        val t = talk?.takeIf { it.awaitName } ?: Talk(null).also { talk = it }
+        t.name = name; t.awaitName = false
+        val old = store.read(name).lines().count { it.startsWith("- ") }
+        if (name !in store.names()) store.append(name, "Proje başladı")
+        say(if (old > 1) "$name devam ediyor, $old notun var. Anlat, ben not alırım." else "$name için dinliyorum. Anlat; kararları, fikirleri ve yapılacakları ben not alırım. Bitirince \"projeyi bitir\" de.")
+    }
+
+    /** Sohbet/proje modunda gelen her söz: modelle konuş, notları kaydet. */
+    private suspend fun talkTurn(text: String) {
+        val t = talk ?: return
+        if (t.awaitName) {
+            val name = router.clean(text).trim().trimEnd('.', '!', '?').take(40)
+            if (name.isEmpty() || Safety.secretReason(name).isNotEmpty()) { say("Adı anlayamadım, tekrar söyle."); return }
+            startProject(name, projects ?: run { talk = null; say("Proje notları bu sürümde yok."); return }); return
+        }
+        if (Safety.secretReason(text).isNotEmpty()) { say("Parola ya da kimlik numarası gibi bir şey duydum; modele göndermedim, nota almadım."); return }
+        val model = agentModel?.takeIf { it.ready() } ?: run { say("Sohbet için ⚙ Ayarlar'a Groq ya da Claude anahtarı gir."); return }
+        val name = t.name
+        val sys = if (name != null) ProjectTalk.systemProject(name, projects?.read(name) ?: "") else ProjectTalk.SYSTEM_CHAT
+        val user = (t.turns.takeLast(8) + "Kullanıcı: ${text.take(400)}").joinToString("\n")
+        NetLog.last = ""
+        val reply = try { model.complete(sys, user) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        if (reply == null) { say("Cevap alamadım." + aiHint()); return }
+        val (spoken, notes) = ProjectTalk.parse(reply)
+        var saved = 0
+        if (name != null) for (n in notes) if (Safety.secretReason(n).isEmpty()) { projects?.append(name, n); saved++ }
+        t.turns.addLast("Kullanıcı: ${text.take(200)}"); t.turns.addLast("Sen: ${spoken.take(200)}"); while (t.turns.size > 12) t.turns.removeFirst()
+        say(spoken.ifEmpty { "Tamam." })
+        if (saved > 0) sink("→ $saved not alındı")
     }
 
     private suspend fun autoSwipe(interval: Long?) {

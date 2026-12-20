@@ -24,15 +24,18 @@ internal fun withHistory(text: String, history: List<String>): String =
 
 interface Http {
     suspend fun post(url: String, headers: Map<String, String>, body: String): String?
+    /** GET/PUT gibi diğer yöntemler (varsayılan: yalnızca POST desteklenir). */
+    suspend fun request(method: String, url: String, headers: Map<String, String>, body: String): String? = if (method == "POST") post(url, headers, body) else null
 }
 
 class UrlHttp : Http {
-    override suspend fun post(url: String, headers: Map<String, String>, body: String): String? = withContext(Dispatchers.IO) {
+    override suspend fun post(url: String, headers: Map<String, String>, body: String): String? = request("POST", url, headers, body)
+    override suspend fun request(method: String, url: String, headers: Map<String, String>, body: String): String? = withContext(Dispatchers.IO) {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
-            c.requestMethod = "POST"; c.connectTimeout = 10_000; c.readTimeout = 20_000; c.doOutput = true
+            c.requestMethod = method; c.connectTimeout = 10_000; c.readTimeout = 20_000
             headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
-            c.outputStream.use { it.write(body.toByteArray()) }
+            if (method != "GET") { c.doOutput = true; c.outputStream.use { it.write(body.toByteArray()) } }
             val code = c.responseCode
             NetLog.code = code
             if (code !in 200..299) {
@@ -57,7 +60,8 @@ class LlmPlanner(
     companion object {
         val VERBS = setOf("open_app", "open_url", "search", "yt_search", "media", "volume", "scroll", "swipe", "nav",
             "click_text", "type", "later", "notify", "note_add", "note_list", "say", "autoswipe", "torch", "alarm", "screen_read", "wait",
-            "click_nth", "wf_save", "wf_run", "wf_list", "usage_suggest", "usage_show", "mem_add", "mem_list", "mem_forget", "tap_zone")
+            "click_nth", "wf_save", "wf_run", "wf_list", "usage_suggest", "usage_show", "mem_add", "mem_list", "mem_forget", "tap_zone",
+            "proj_start", "proj_end", "proj_read", "proj_list", "proj_push", "proj_share", "chat_start")
         const val MAX_COMMANDS = 6
         /** llama-3.3-70b-versatile 16 Ağustos 2026'da kapatıldı; sırayla denenir. */
         val GROQ_MODELS = listOf("openai/gpt-oss-120b", "llama-3.3-70b-versatile", "qwen/qwen3.8-27b", "openai/gpt-oss-20b", "qwen/qwen3.6-27b", "llama-3.1-8b-instant")
@@ -93,6 +97,8 @@ wf_run <mod adı> | wf_list
 usage_suggest | usage_show
 mem_add <hatırlanacak bilgi> | mem_list | mem_forget <kelime>
 tap_zone sol-üst|üst|sağ-üst|sol|orta|sağ|sol-alt|alt|sağ-alt   (ekranın o köşesindeki düğmeye dokun)
+proj_start [proje adı]  (kullanıcı "proje notu tutalım/projem hakkında konuşalım" derse; ad yoksa boş bırak, uygulama sorar) | proj_end | proj_read | proj_list | proj_push (notları GitHub'a yolla) | proj_share (notları paylaş: Obsidian vb.)
+chat_start   ("seninle sohbet etmek/konuşmak istiyorum", "Claude ile konuşalım" gibi isteklerde)
 say <kısa Türkçe yanıt ya da soru>   (sohbet, bilgi sorusu ya da eksik bilgi için soru)
 Kurallar: Telefon araması, SMS, para ödeme, parola girme gibi şeyleri YAPMA; bunun yerine "say Bunu yapamam: <neden>" yaz.
 YouTube Shorts için open_url https://www.youtube.com/shorts kullan. Ekranda yazan bir şeye dokunmak için click_text <o yazı> kullan ("ekrandaki dur yazısına tıkla" -> click_text dur).

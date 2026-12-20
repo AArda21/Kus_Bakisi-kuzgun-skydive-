@@ -87,7 +87,8 @@ object Safety {
             }
             "notify" -> if (a.isEmpty() || a.length > 120 || secretReason(a).isNotEmpty()) deny("hatırlatma metni geçersiz") else allow()
             "note_add" -> if (a.isEmpty() || a.length > 300 || secretReason(a).isNotEmpty()) deny("not geçersiz ya da hassas") else allow()
-            "note_list", "say", "timers_cancel", "stop", "screen_read", "wf_list", "wf_run", "wf_save", "usage_on", "usage_off", "usage_show", "usage_clear", "usage_suggest" -> allow()
+            "note_list", "say", "timers_cancel", "stop", "screen_read", "wf_list", "wf_run", "wf_save", "usage_on", "usage_off", "usage_show", "usage_clear", "usage_suggest", "proj_start", "proj_end", "proj_read", "proj_list", "proj_share", "chat_start" -> allow()
+            "proj_push" -> Decision(Action.CONFIRM, "proje notları GitHub deponuza yazılacak")
             else -> deny("desteklenmeyen komut: ${cmd.verb}")
         }
     }

@@ -91,6 +91,21 @@ class PrefsFacts(ctx: Context) : com.kusbakisi.core.FactStore {
     override fun remove(query: String) = mem.remove(query).also { if (it > 0) save() }
 }
 
+/** Proje notları: filesDir/projeler/<ad>.md (markdown; Obsidian/GitHub'a aktarılabilir). */
+class PrefsProjects(private val ctx: Context) : com.kusbakisi.core.ProjectStore {
+    private val dir get() = java.io.File(ctx.filesDir, "projeler").also { it.mkdirs() }
+    private fun file(name: String) = java.io.File(dir, com.kusbakisi.core.ProjectTalk.slug(name) + ".md")
+    override fun names(): List<String> = dir.listFiles { f -> f.extension == "md" }.orEmpty().sortedBy { it.lastModified() }
+        .mapNotNull { f -> f.useLines { it.firstOrNull() }?.removePrefix("# ")?.trim() }
+    override fun read(name: String): String = file(name).takeIf { it.exists() }?.readText() ?: com.kusbakisi.core.ProjectTalk.markdown(name, emptyList())
+    override fun append(name: String, line: String) {
+        val f = file(name)
+        if (!f.exists()) f.writeText(com.kusbakisi.core.ProjectTalk.markdown(name, emptyList()))
+        val stamp = java.text.SimpleDateFormat("d MMM", java.util.Locale("tr", "TR")).format(java.util.Date())
+        f.appendText("- $stamp: ${line.replace("\n", " ")}\n")
+    }
+}
+
 class PrefsWorkflows(ctx: Context) : com.kusbakisi.core.WorkflowStore {
     private val sp = ctx.getSharedPreferences("kus_modes", Context.MODE_PRIVATE)
     override fun names() = sp.all.keys.sorted()
@@ -283,6 +298,8 @@ class MainActivity : Activity() {
         val q = field("Groq anahtarı (önerilen)", "groq_key")
         val g = field("Gemini anahtarı", "gemini_key")
         val cl = field("Claude API anahtarı (isteğe bağlı, ücretli)", "claude_key")
+        val ght = field("GitHub anahtarı (proje notlarını yollamak için)", "github_token")
+        val ghr = field("GitHub deposu: kullanıcı/depo", "github_repo")
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0)
             addView(TextView(context).apply {
@@ -290,14 +307,15 @@ class MainActivity : Activity() {
                 text = "• Groq (console.groq.com, ücretsiz) — ÖNERİLEN: sesini Whisper ile çok daha doğru yazıya döker, arka planda dinler, ekranı görerek her uygulamada iş yapar. Groq verini eğitimde kullanmaz.\n" +
                     "• Gemini (aistudio.google.com, ücretsiz): yedek olarak serbest cümleleri anlar; ona yalnızca söylediğin cümle gider, ekran asla gitmez.\n" +
                     "• Claude API (console.anthropic.com, ÜCRETLİ, isteğe bağlı): en iyi anlama. Claude.ai aboneliğin API yerine geçmez; ayrı API anahtarı gerekir, kullandıkça az bir ücret kesilir. Boş bırakırsan hiç kullanılmaz.\n" +
+                    "• GitHub (isteğe bağlı): \"notları githuba yolla\" dediğinde proje notları depona Projeler/ klasörüne yazılır. github.com/settings/personal-access-tokens'ten SADECE o depoya \"Contents: Read and write\" izinli bir anahtar oluştur. Her yollamada onay sorulur.\n" +
                     "Boş bırakılan alan değişmez; silmek için tek boşluk yaz."
             })
-            addView(q); addView(g); addView(cl)
+            addView(q); addView(g); addView(cl); addView(ght); addView(ghr)
         }
         AlertDialog.Builder(this).setTitle("Ayarlar").setView(box)
             .setPositiveButton("Kaydet") { _, _ ->
                 val e = prefs.edit()
-                for ((f, k) in listOf(g to "gemini_key", q to "groq_key", cl to "claude_key")) { val raw = f.text.toString(); if (raw.isNotEmpty()) e.putString(k, raw.trim()) }
+                for ((f, k) in listOf(g to "gemini_key", q to "groq_key", cl to "claude_key", ght to "github_token", ghr to "github_repo")) { val raw = f.text.toString(); if (raw.isNotEmpty()) e.putString(k, raw.trim()) }
                 e.apply(); refreshStatus(); Brain.note("Kaydedildi.")
             }
             .setNeutralButton("Diğer izinler…") { _, _ -> permissions() }
