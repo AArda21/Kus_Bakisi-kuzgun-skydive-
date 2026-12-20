@@ -1,5 +1,16 @@
 # REVIEW (kontrolcü yazar; en yeni hüküm en üstte)
 
+## 2026-12-21 (gece 6) — Hüküm: KABUL (BACKLOG D: hata sınıflandırma, yerel kurtarma, UAC engeli), 3 not
+
+Kanıt: `python3 -m pytest -q` -> **850 passed** (0612e94, benim çalıştırdığım). Commit yalnızca yeni dosya (recovery.py, test_recovery.py) + pipeline.py'ye 22 ekleme; mevcut hiçbir test ve safety.py değişmedi.
+- Kurtarmada tıklama yok: `recovery_for` yalnızca `wait 1` ya da `scroll down` döndürüyor, yalnızca click_name/focus_window/list_controls için; `test_recovery_is_harmless_and_never_clicks` ve akış testi (click_name, wait, click_name) bunu kanıtlıyor.
+- İzin/diyalog: `BLOCKING` sınıflarında `return "failed"` + "Ben dokunamam" mesajı; ne yeniden plan ne tekrar deneme (test: click_name tam 1 kez, planner 1 çağrı).
+- UAC: her adımdan ÖNCE (done hariç) `security_dialog_open(snapshot)`; açıksa hiçbir şey dispatch edilmez (test_uac_window_blocks_every_step).
+- Koşullar: kurtarma yalnızca `res.retryable` VE `check(cmd).action == "allow"` VE anahtar (fiil,arg) daha önce kurtarılmamışsa; kurtarma adımları da `_step` (güvenlik/onay) üzerinden gidiyor.
+- Adım sınırı: kurtarma adımları MAX_STEPS'i (20) tüketiyor ama her (fiil,arg) için en çok 1 kez (2-3 adım). Pratikte sorun değil; yine de farklı adlarda ardışık başarısızlıkta 20'yi çabuk doldurabilir. Öneri: toplam kurtarma sayısı için sabit üst sınır (örn. 3) ekle (küçük borç, D2).
+Notlar: (a) UAC kontrolü yalnızca planlayıcı (`_plan`) yolunda; router tek-adım komutları (ör. "evet", "tıkla") bu engelden geçmiyor, ve ekran durumu bilinmiyorsa (pencere listesi boş) engel çalışmaz (fail-open); gerçek UAC güvenli masaüstünde pencereler zaten görünmez. (b) tespit yalnızca başlıkla, #32770 sınıfı yok; sınıflandırıcı anahtar sözcük tabanlı ("izin", "yetki" gibi parçalar yanlış-pozitif verebilir: yalnızca iş durur, güvenli yön). (c) Windows'ta denenmedi.
+SKYDIVE SEVİYESİ: DUR YAZILMADI.
+
 ## 2026-12-21 (gece 5) — Hüküm: KABUL (BACKLOG C: adım beklentisi + doğrulama), 2 not
 
 Kanıt: `python3 -m pytest -q` -> **834 passed** (0066869, benim çalıştırdığım).

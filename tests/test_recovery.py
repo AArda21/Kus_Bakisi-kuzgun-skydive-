@@ -94,3 +94,22 @@ async def test_uac_window_blocks_every_step():
     p, _, _ = mkr(planner, d, windows=["Kullanıcı Hesabı Denetimi"])
     r = await p.handle_text("bir şeyler yapıp işi bitir lütfen ve sonra kapat", yes)
     assert d.ran == [] and r.status == "failed" and "dokunamam" in r.message
+
+
+async def test_uac_blocks_router_single_step_path_too():
+    planner = FakePlanner([[Command("done")]])
+    d = ScriptDisp([])
+    p, _, _ = mkr(planner, d, windows=["User Account Control"])
+    r = await p.handle_text("sekmeyi kapat", yes)           # yönlendirici tek adım
+    assert d.ran == [] and r.status == "failed" and "dokunamam" in r.message and planner.calls == 0
+
+
+async def test_total_recovery_cap(monkeypatch):
+    monkeypatch.setattr(recovery, "WAIT_SECONDS", "0.01")
+    cmds = [Command("click_name", f"Düğme{i}") for i in range(6)]
+    planner = FakePlanner([cmds])
+    d = ScriptDisp([StepResult(False, "bulunamadı")] * 50)
+    p, _, _ = mkr(planner, d)
+    r = await p.handle_text("düğmelere basıp işi bitir lütfen ve sonra kapat", yes)
+    waits = [c.verb for c, _ in r.steps].count("wait")
+    assert waits <= 3

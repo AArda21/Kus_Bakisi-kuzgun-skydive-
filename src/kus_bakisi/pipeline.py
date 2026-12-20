@@ -23,6 +23,7 @@ Confirm = Callable[[str], Awaitable[bool]]
 NO_MODEL_MSG = "Model şu an yok, yalnızca basit komutlar çalışır"
 MAX_ROUNDS = 8
 MAX_ROUNDS_COMPLEX = 12
+MAX_RECOVERIES = 3     # bir istekte toplam yerel kurtarma sınırı (adım sınırını yemesin)
 _CONNECTORS = {"sonra", "ardından", "ardindan", "ve", "sonrasında", "ayrıca", "ondan", "bitince"}
 
 
@@ -265,6 +266,10 @@ class Pipeline:
             source = "router"
             outcome = "ok"
             for c in cmds:
+                if c.verb != "say" and self._uac_open():
+                    notes.append(RECOVERY_MESSAGES["dialog"])    # tek adımlı hızlı yolda da UAC'ye dokunma
+                    outcome = "failed"
+                    break
                 outcome = await self._step(c, confirm, steps, notes)
                 if outcome != "ok":
                     break
@@ -616,6 +621,10 @@ class Pipeline:
             steps.append((Command("look"), StepResult(False, feedback)))
         return "failed"
 
+    def _uac_open(self) -> bool:
+        w = self.watcher
+        return bool(w is not None and security_dialog_open(w.snapshot()))
+
     async def _await_expectation(self, exp, tries: int = 5, gap: float = 0.4) -> bool | None:
         """Ekranın beklenen duruma gelmesini kısa süre bekle. None: durum bilinmiyor (doğrulanamaz)."""
         result = None
@@ -644,7 +653,7 @@ class Pipeline:
             try:
                 async for cmd in gen:
                     received = True
-                    if cmd.verb != "done" and security_dialog_open(self.watcher.snapshot()):
+                    if cmd.verb != "done" and self._uac_open():
                         notes.append(RECOVERY_MESSAGES["dialog"])   # UAC/güvenlik penceresine asla dokunma
                         return "failed"
                     outcome = await self._step(cmd, confirm, steps, notes)
@@ -662,7 +671,7 @@ class Pipeline:
                             notes.append(RECOVERY_MESSAGES[cls])
                             return "failed"
                         key = (cmd.verb, cmd.arg)
-                        fix = recovery_for(cmd, cls) if res.retryable and key not in recovered and check(cmd).action == "allow" else []
+                        fix = recovery_for(cmd, cls) if res.retryable and key not in recovered and len(recovered) < MAX_RECOVERIES and check(cmd).action == "allow" else []
                         if fix:
                             recovered.add(key)
                             notes.pop()
