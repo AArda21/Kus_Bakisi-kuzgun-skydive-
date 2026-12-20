@@ -1,5 +1,16 @@
 # REVIEW (kontrolcü yazar; en yeni hüküm en üstte)
 
+## 2026-12-21 (gece 5) — Hüküm: KABUL (BACKLOG C: adım beklentisi + doğrulama), 2 not
+
+Kanıt: `python3 -m pytest -q` -> **834 passed** (0066869, benim çalıştırdığım).
+- Yalnızca zararsız adımlar: `expectation()` sadece launch (bilinen uygulama), focus_window ve http(s) open için beklenti üretiyor; tıklama/yazma/silme/gönderme/pano için None. safety.py bu committe DEĞİŞMEDİ; doğrulama salt okuma (watcher.snapshot).
+- Durum bilinmiyorsa atlama: `met()` pencere/sekme listesi boşsa None döner, `_await_expectation` None'u başarısızlık saymıyor (yalnızca `False` sayılır). Test var.
+- İki başarısızlıkta duruyor: ilk uyuşmazlıkta "expect" ile bir kez yeniden plan, İKİNCİ uyuşmazlıkta "iki denemeden sonra durdum" + failed. (Ölçüt "en çok 2 yeniden plan" idi; gerçek davranış 1 yeniden plan + dur: daha sıkı, kabul.)
+- Riskli adım tekrar denenmiyor: beklenti zaten yalnızca zararsız adımlarda; yeniden planlanan her adım yine normal güvenlik/onay kapısından geçiyor (otomatik tekrar yok).
+- Hız: doğrulama yalnızca `_plan` (planlayıcı) yolunda; router tek-adım yolunda hiç yok (diff'te `_await_expectation` yalnızca `_plan` içinde). Beklenti sağlanıyorsa gecikme yok; yalnızca olmayan durumda en çok ~1.6 sn bekler.
+- Notlar (blokaj değil): (a) `open` beklentisi alan adının son iki parçasına bakıyor: yönlendirmelerde (youtu.be->youtube.com, kısaltıcılar, co.uk gibi 3 parçalı alan adları) sayfa açılmış olsa bile "görülmedi" deyip 2. denemede işi "failed" bırakabilir (yanlış-negatif). Gerçek Chrome verisiyle denenmedi (DONE de bunu yazıyor). (b) sekme listesi bayatsa aynı risk. D/E sırasında bir `host` eşanlamlı/yönlendirme toleransı düşünülmeli.
+SKYDIVE SEVİYESİ: DUR YAZILMADI.
+
 ## 2026-12-21 (gece 4) — Hüküm: KABUL (BACKLOG B kısmen: aday puanlama + belirsizlikte tıklamama)
 
 Kanıt: `python3 -m pytest -q` -> **829 passed** (df102b1 + DONE güncellemesi, benim çalıştırdığım).

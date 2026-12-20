@@ -1,6 +1,6 @@
 """Adım beklentisi: bir adımdan sonra ekranda ne görünmeli? (saf mantık; ekran durumu ScreenState'ten)
 
-Yalnızca zararsız, yeniden denenebilir adımlar (uygulama açma, adres açma, pencereye geçme) için beklenti üretilir.
+Yalnızca güvenilir olarak gözlenebilen, zararsız adımlar (uygulama açma, pencereye geçme) için beklenti üretilir.
 Ekran durumu bilinmiyorsa (sekme/pencere listesi boş) doğrulama atlanır: bilmediğimiz şeyi "başarısız" saymayız.
 """
 from __future__ import annotations
@@ -37,10 +37,8 @@ def expectation(cmd: Command) -> Expectation | None:
         return Expectation("window", APP_TITLES[cmd.arg], f"{cmd.arg} penceresi")
     if cmd.verb == "focus_window" and cmd.arg.strip():
         return Expectation("window", (tr_lower(cmd.arg.strip()),), "istenen pencere")
-    if cmd.verb == "open" and cmd.arg.startswith(("http://", "https://")):
-        key = _host_key(cmd.arg)
-        if key:
-            return Expectation("tab_host", (key,), f"{key} sayfası")
+    # Sayfa açma (open) için BİLİNÇLİ olarak beklenti yok: yönlendirmeler (youtu.be → youtube.com), çok parçalı alan adları
+    # (bbc.co.uk) ve bayat sekme listesi çalışan bir işi yanlışlıkla "başarısız" gösterirdi. Sayfa sonucunu iş sonu kontrolü değerlendirir.
     return None
 
 

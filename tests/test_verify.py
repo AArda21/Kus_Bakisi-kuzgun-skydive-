@@ -2,13 +2,13 @@ from kus_bakisi.commands import Command
 from kus_bakisi.pipeline import Pipeline
 from kus_bakisi.router import route
 from kus_bakisi.state import ScreenState, TabInfo
-from kus_bakisi.verify import expectation, met
+from kus_bakisi.verify import Expectation, expectation, met
 from tests.test_pipeline import FakeDispatcher, FakePlanner, yes
 
 
 def test_expectations_only_for_safe_steps():
     assert expectation(Command("launch", "notepad")).kind == "window"
-    assert expectation(Command("open", "https://www.youtube.com/results?q=x")).needles == ("youtube.com",)
+    assert expectation(Command("open", "https://youtu.be/abc")) is None      # yönlendirme riski: doğrulanmaz
     assert expectation(Command("focus_window", "Word")).kind == "window"
     for c in (Command("click_name", "Sil"), Command("type", "x"), Command("scroll", "down"), Command("key", "ctrl+s"),
               Command("open", "javascript:alert(1)")):
@@ -20,7 +20,7 @@ def test_met_window_and_tab():
     assert met(e, ScreenState([], ["Adsız - Not Defteri"])) is True
     assert met(e, ScreenState([], ["Hesap Makinesi"])) is False
     assert met(e, ScreenState([], [])) is None                         # bilinmiyor: doğrulanamaz
-    t = expectation(Command("open", "https://www.google.com"))
+    t = Expectation("tab_host", ("google.com",), "google")      # açık sekme denetimi (open için kullanılmıyor, yardımcı)
     assert met(t, ScreenState([TabInfo("G", "https://www.google.com/search?q=a", True)], [])) is True
     assert met(t, ScreenState([TabInfo("Y", "https://youtube.com/", True)], [])) is False
     assert met(t, ScreenState([], [])) is None
