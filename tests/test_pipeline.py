@@ -164,7 +164,7 @@ async def test_replan_success():
     disp.run = run
     p, _, _ = mk(planner, disp)
     r = await p.handle_text("zor bir iş yap lütfen", yes)
-    assert planner.calls == 2 and disp.ran[-1] == Command("open", "https://ok.com") and "Tamam" in r.message
+    assert planner.calls == 2 and disp.ran[-1] == Command("open", "https://ok.com") and r.status == "ok"
 
 
 async def test_events_reported():
@@ -193,7 +193,7 @@ async def test_vision_fallback_after_two_failed_plans():
     vision = FakeVision(cmds=[Command("open", "https://ok.com")])
     p = Pipeline(route, planner, disp, FakeWatcher(), vision=vision, screenshot_fn=_png)
     r = await p.handle_text("zor bir iş yap lütfen", yes)
-    assert vision.calls == 2 and Command("open", "https://ok.com") in disp.ran and "Tamam" in r.message
+    assert vision.calls == 2 and Command("open", "https://ok.com") in disp.ran and r.status == "ok"
 
 
 async def test_vision_not_used_when_disabled_or_absent():
@@ -223,7 +223,7 @@ async def test_observation_loop_replans_with_history():
     r = await p.handle_text("sayfaya bak ve haberlere gir lütfen", yes)
     assert planner.calls == 2 and [c.verb for c in disp.ran] == ["open", "read", "click"]
     assert disp.ran[-1] == Command("click", "Haberler")
-    assert (Command("read"), "SAYFA_METNI") in planner.histories[1] and "Tamam" in r.message
+    assert (Command("read"), "SAYFA_METNI") in planner.histories[1] and r.status == "ok"
 
 
 async def test_round_limit():
@@ -262,7 +262,7 @@ def look_pipe(script, disp=None, planner=None):
 async def test_look_observes_again_after_every_action():
     p, vision = look_pipe([[Command("click_at", "5 5"), Command("key", "enter")], [Command("key", "tab")], [Command("done")]])
     r = await p.handle_text("ekrana bakıp işi yap lütfen", yes)
-    assert vision.calls == 3 and "Tamam" in r.message
+    assert vision.calls == 3 and r.status == "ok"
     # yalnızca her turun İLK komutu çalışır; her turdan önce güncel öğe listesi alınır
     assert [c.verb for c in p.dispatcher.ran] == ["list_controls", "click_at", "list_controls", "key", "list_controls"]
 
@@ -270,7 +270,7 @@ async def test_look_observes_again_after_every_action():
 async def test_look_empty_answer_is_failure_not_success():
     p, vision = look_pipe([[]])
     r = await p.handle_text("ekrana bakıp işi yap lütfen", yes)
-    assert "Tamam" not in r.message
+    assert r.status != "ok"
     assert all(c.verb != "click_at" for c in p.dispatcher.ran)
 
 
@@ -338,7 +338,7 @@ async def test_look_recovers_with_new_observation_and_feedback():
     p, v = look_pipe([[Command("click_name", "Aç")], [Command("scroll", "down")], [Command("done")]],
                      FakeDispatcher(fail={"click_name"}))
     report = await p.handle_text("şu düğmeye bas", yes)
-    assert report.message == "Tamam" and v.calls == 3
+    assert report.status == "ok" and v.calls == 3
     assert "click_name" in v.extra[1] and "başarısız" in v.extra[1]
     assert "scroll" in v.extra[2]
 
@@ -369,7 +369,7 @@ async def test_look_capture_and_empty_answer_share_retry_budget():
 
     p.screenshot_fn = capture
     r = await p.handle_text("ekrana bak", yes)
-    assert r.message == "Tamam" and calls == 3
+    assert r.status == "ok" and calls == 3
 
 
 @pytest.mark.parametrize("cmd", [Command("click", "Gönder"), Command("click", "Öde"),
@@ -509,7 +509,7 @@ async def test_short_failure_explanation_never_echoes_payload(cmd, detail, hint)
 async def test_no_success_for_empty_plan_or_missing_summary():
     for script, text in [([], "garip bir istek"), ([Command("done")], "özetle")]:
         p, _, _ = mk(FakePlanner([script]))
-        assert "Tamam" not in (await p.handle_text(text, yes)).message
+        assert (await p.handle_text(text, yes)).status != "ok"
 
 
 async def test_preflight_error_is_closed_and_explained():

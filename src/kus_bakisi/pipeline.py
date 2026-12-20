@@ -5,6 +5,7 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Literal
 
+from .summary import GENERIC as GENERIC_MESSAGES, summarize
 from .trace import is_loop
 from .commands import Command, format_command, parse_line
 from .executors import StepResult
@@ -195,7 +196,6 @@ class Pipeline:
             message = steps[-1][1].detail or "Özel playlist oluşturuldu."
         else:
             message = "Tamam" if outcome in ("ok", "done") else "Başarısız"
-        self._emit("idle", message)
         if stopped:
             status = "stopped"
         elif outcome in ("ok", "done"):
@@ -204,6 +204,9 @@ class Pipeline:
             status = outcome
         else:
             status = "failed"
+        if message in GENERIC_MESSAGES and status in ("ok", "failed"):
+            message = summarize(status, message, steps, action_name)   # açıklayıcı not varsa onu bozma
+        self._emit("idle", message)
         return RunReport(steps, source, stopped, message, status)
 
     async def _workflow(self, wf, text, confirm, steps, notes, force_read_only):

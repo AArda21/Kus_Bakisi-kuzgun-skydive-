@@ -56,7 +56,7 @@ async def yes(_):
 async def test_notepad_waits_for_editor_before_typing(text):
     app, p = make_app()
     r = await p.handle_text(f"Not defterini aç, '{text}' yaz", yes)
-    assert r.message == "Tamam" and app.log == ["notepad", "notepad.editor", text]
+    assert r.status == "ok" and app.log == ["notepad", "notepad.editor", text]
 
 
 @pytest.mark.parametrize("phrase,app_name,action", [
