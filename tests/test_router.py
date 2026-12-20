@@ -58,3 +58,55 @@ def test_is_noise_false(t):
 @pytest.mark.parametrize("t", ["İlk SONUCU aç", "İLK SONUCU AÇ", "ilk sonucu aç"])
 def test_ordinal_uppercase(t):
     assert route(t) == [Command("click_nth", "1")]
+
+
+@pytest.mark.parametrize("text", ["googlea git", "Google a gir", "aç Google'ı", "Lütfen Google'ı açar mısın?",
+                                  "internete git", "Google’a geç", "Google'ı açabilir misin"])
+def test_spoken_site_variants(text):
+    assert route(text) == [G]
+
+
+@pytest.mark.parametrize("text", ["şunu ara Google'da", "Google da şunu arat", "Google'da şunu ara",
+                                  "ara şunu google'da", "şunu googleda ara", "şunu araştır"])
+def test_inverted_search(text):
+    assert route(text) == [Command("search", "şunu")]
+
+
+@pytest.mark.parametrize("text", ["YouTube'a gir, lofi müzik ara, ikinci sonucu aç",
+                                  "youtube'a gir ve lofi müzik ara ardından 2. videoya tıkla",
+                                  "YouTube a gir lofi müzik ara ikinci sonucu aç"])
+def test_spoken_youtube_sequence(text):
+    assert route(text) == [Command("open", "https://www.youtube.com"),
+                           Command("open", "https://www.youtube.com/results?search_query=lofi%20m%C3%BCzik"),
+                           Command("click_nth", "2")]
+
+
+@pytest.mark.parametrize("raw,body", [("'merhaba dünya' yaz", "merhaba dünya"), ("Merhaba Dünya yaz", "Merhaba Dünya"),
+                                      ("“Çığ, sonra ŞÜ!” yaz", "Çığ, sonra ŞÜ!"),
+                                      ('yaz "Ve sonra, sil"', "Ve sonra, sil"),
+                                      ("yaz Merhaba, sonra tıkla", "Merhaba, sonra tıkla")])
+def test_dictation_not_reparsed_as_instructions(raw, body):
+    assert route("Not defterini aç, " + raw) == [Command("launch", "notepad"), Command("type_native", body)]
+
+
+@pytest.mark.parametrize("text,cmd", [
+    ("pencereyi kapat", Command("window_close")), ("Pencereyi -320 25 konumuna taşı", Command("window_move", "-320 25")),
+    ("pencereyi 800 x 600 boyutlandır", Command("window_resize", "800 600")),
+    ("shift tuşunu 2 saniye basılı tut", Command("hold", "shift 2")),
+    ("kontrolü bir saniye basılı tut", Command("hold", "ctrl 1")),
+    ("panoya kopyala ÇĞİ", Command("clipboard_set", "ÇĞİ")),
+    ("panodan yapıştır", Command("clipboard_paste")), ("Tamam butonuna bas", Command("click_name", "tamam")),
+    ("oynatma listelerimi birleştir", Command("spotify", "merge")),
+    ("çift tık", Command("double_click_at", "here")), ("şu butona tıkla", Command("look")),
+    ("fareyi -30 40 konumuna götür", Command("mouse_move", "-30 40")),
+    ("10 20 konumundan 30 40 konumuna sürükle", Command("drag", "10 20 30 40")),
+])
+def test_native_phrases(text, cmd):
+    assert route(text) == [cmd]
+
+
+def test_search_conjunction_and_stop_during_compound():
+    assert route("matematik ve fizik ara") == [Command("search", "matematik ve fizik")]
+    assert is_stop_word("lütfen dur")
+    assert is_stop_word("dur artık")
+    assert route("not defteri hakkında haber aç") is None

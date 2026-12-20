@@ -25,8 +25,8 @@ SITES = {
     "spotify": "https://open.spotify.com",
 }
 SITE_SEARCH = {"youtube": "https://www.youtube.com/results?search_query={q}"}
-OPEN_VERBS = {"git", "gir", "aç", "ac", "gidelim", "girelim", "gitsene", "girsene", "açsana"}
-SEARCH_VERBS = {"ara", "arat", "bul", "araştır"}
+OPEN_VERBS = {"git", "gir", "aç", "ac", "gidelim", "girelim", "gitsene", "girsene", "açsana", "geç", "başlat"}
+SEARCH_VERBS = {"ara", "arat", "bul", "araştır", "arasana"}
 APPS = {
     "hesap makinesi": "calc",
     "not defteri": "notepad",
@@ -34,24 +34,103 @@ APPS = {
     "chrome": "chrome",
 }
 ORDINALS = {"ilk": 1, "birinci": 1, "ikinci": 2, "üçüncü": 3, "dördüncü": 4, "beşinci": 5}
-_SPLIT = re.compile(r"[,;]| daha sonra | ve sonra | sonra | ardından ", re.I)
-_LEAD = ("sonra ", "ve ", "ardından ", "daha sonra ")
-_STOP = {"dur", "iptal", "bırak", "stop", "vazgeç"}
+_SITE_NAMES = {"google": "google", "youtube": "youtube", "internet": "google"}
+_NUMBERS = {"bir": "1", "iki": "2", "üç": "3", "dört": "4", "beş": "5"}
+_TOKENS = re.compile(
+    r"""(?P<quote>"[^"]*"|“[^”]*”|(?<!\w)'[^']*'(?!\w)|‘[^’]*’)"""
+    r"|[,;]|\s+(?:ve sonra|daha sonra|sonra|ardından|son olarak)\s+"
+    r"|(?<=\bgir)\s+(?:ve\s+)?|(?<=\bgit)\s+(?:ve\s+)?|(?<=\baç)\s+(?:ve\s+)?"
+    r"|(?<=\bara)\s+(?=(?:ve\s+)?(?:ilk|birinci|ikinci|üçüncü|\d))", re.I)
+_LEAD = re.compile(r"^(?:(?:lütfen|sonra|ve|ardından|daha sonra|son olarak)\s+)+", re.I)
+_STOP = {"dur", "iptal", "bırak", "stop", "vazgeç", "durdur"}
 
 
 def is_stop_word(text: str) -> bool:
     toks = normalize(text).split()
-    return bool(toks) and all(t in _STOP for t in toks)
+    return any(t in _STOP for t in toks) and all(t in _STOP | {"lütfen", "artık", "hemen", "et"} for t in toks)
+
+
+def _parts(text: str):
+    start = 0
+    for m in _TOKENS.finditer(text):
+        if m.lastgroup == "quote":
+            continue
+        raw = _LEAD.sub("", text[start:m.start()].strip())
+        if not raw:
+            continue
+        # Tırnaksız "yaz ..." ve "panoya kopyala ..." satırın sonuna kadar veridir.
+        if re.match(r"""(?:yaz|panoya kopyala)\s+[^'"“‘]""", raw, re.I):
+            break
+        if normalize(raw) in OPEN_VERBS | SEARCH_VERBS:
+            continue
+        yield raw
+        start = m.end()
+    raw = _LEAD.sub("", text[start:].strip())
+    if raw:
+        yield raw
+
+
+def _literal(raw: str) -> Command | None:
+    for pat, verb in [(r"panoya kopyala\s+(.+)", "clipboard_set"), (r"(.+)\s+panoya kopyala", "clipboard_set"),
+                      (r"yaz\s+(.+)", "type_native"), (r"(.+)\s+yaz[.!]?", "type_native")]:
+        m = re.fullmatch(pat, raw, re.I | re.S)
+        if m:
+            body = m.group(1).strip()
+            if len(body) >= 2 and body[0] + body[-1] in {"''", '""', "“”", "‘’"}:
+                body = body[1:-1]
+            return Command(verb, body) if body else None
+    return None
+
+
+def _desktop(raw: str) -> Command | None:
+    s = " ".join(tr_lower(raw).split())
+    for pattern, verb in [
+        (r"pencereyi (-?\d+) (-?\d+) (?:konumuna )?taşı", "window_move"),
+        (r"pencereyi (\d+)\s*(?:x|çarpı|×)\s*(\d+) boyutlandır", "window_resize"),
+        (r"fareyi (-?\d+) (-?\d+) (?:konumuna )?(?:götür|taşı)", "mouse_move"),
+        (r"(-?\d+) (-?\d+) konumundan (-?\d+) (-?\d+) konumuna sürükle", "drag"),
+    ]:
+        m = re.fullmatch(pattern, s)
+        if m:
+            return Command(verb, " ".join(m.groups()))
+    m = re.fullmatch(r"(shift|ctrl|kontrolü?|alt|yukarı|aşağı|sağ|sol)(?: tuşunu)? (\w+) saniye basılı tut", s)
+    if m:
+        key, seconds = m.groups()
+        key = {"kontrol": "ctrl", "kontrolü": "ctrl", "yukarı": "up", "aşağı": "down",
+               "sağ": "right", "sol": "left"}.get(key, key)
+        return Command("hold", f"{key} {_NUMBERS.get(seconds, seconds)}")
+    return None
+
+
+def _spoken(norm: str) -> str:
+    norm = re.sub(r" (açar|gider|girer|açabilir) m[ıiuü]s[ıiuü]n$", " aç", norm)
+    norm = re.sub(r"\b(google|youtube|internet) ?(?:a|e|ı|i|u|ü|yı|yi|ya|ye|da|de|ta|te)\b",
+                  lambda m: _SITE_NAMES[m[1]], norm)
+    words = norm.split()
+    if len(words) >= 2 and words[0] in OPEN_VERBS:
+        words.append(words.pop(0))
+    if len(words) >= 2 and words[0] in SEARCH_VERBS:
+        words.append(words.pop(0))
+    if len(words) >= 3 and words[-1] in {"google", "youtube"} and words[-2] in SEARCH_VERBS:
+        words.insert(0, words.pop())
+    if len(words) >= 3 and words[-2] in {"google", "youtube"} and words[-1] in SEARCH_VERBS:
+        words.insert(0, words.pop(-2))
+    return " ".join(words)
 
 
 def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | None:
+    norm = re.sub(r"oynatma listeler?\w*", "playlist", norm)
+    if norm in {"pencereyi kapat", "pencereyi kapa", "bu pencereyi kapat"}:
+        return Command("window_close"), last_site
+    if norm in {"yapıştır", "panodan yapıştır", "panoyu yapıştır"}:
+        return Command("clipboard_paste"), last_site
     toks = norm.split()
     if not toks:
         return None
     # n. sonucu aç
-    if toks[0] in ORDINALS and len(toks) >= 2 and toks[1][:5] in ("sonuç", "sonuc") and (
+    if (toks[0] in ORDINALS or toks[0].isdigit()) and len(toks) >= 2 and toks[1].startswith(("sonuç", "sonuc", "video")) and (
             len(toks) == 2 or toks[-1] in OPEN_VERBS | {"tıkla"}):
-        return Command("click_nth", str(ORDINALS[toks[0]])), last_site
+        return Command("click_nth", str(ORDINALS.get(toks[0], toks[0]))), last_site
     if any(t.startswith("playlist") for t in toks):
         if any(t.startswith(("karma", "birleş", "oluştur")) for t in toks):
             return Command("spotify", "merge"), last_site
@@ -60,15 +139,15 @@ def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | No
         return None
     if norm in {"sekmeyi kapat", "sekme kapat", "sekmeyi kapa", "bu sekmeyi kapat"}:
         return Command("close_tab"), last_site
-    if norm in {"şu düğmeye bas", "şu düğmeye tıkla", "şu butona bas"}:
+    if norm in {"şu düğmeye bas", "şu düğmeye tıkla", "şu butona bas", "şu butona tıkla"}:
         return Command("look"), last_site
     if norm in {"tıkla", "buraya tıkla", "tıklasana"}:
         return Command("click_at", "here"), last_site
-    if norm in {"çift tıkla", "çift tıklasana", "iki kere tıkla"}:
+    if norm in {"çift tık", "çift tıkla", "çift tıklasana", "iki kere tıkla"}:
         return Command("double_click_at", "here"), last_site
     if norm in {"sağ tıkla", "sağ tık"}:
         return Command("right_click_at", "here"), last_site
-    if len(toks) >= 3 and toks[-1] in {"tıkla", "bas"} and toks[-2].startswith("düğme"):
+    if len(toks) >= 3 and toks[-1] in {"tıkla", "bas"} and toks[-2].startswith(("düğme", "buton")):
         return Command("click_name", " ".join(toks[:-2])), last_site
     if len(toks) >= 3 and toks[-1] in {"geç", "geçsene"} and toks[-2].startswith("pencere"):
         return Command("focus_window", " ".join(toks[:-2])), last_site
@@ -80,7 +159,7 @@ def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | No
             site = rest.split()[0]
             return Command("open", SITES[rest]), site if site in SITE_SEARCH else "google"
         for key, exe in APPS.items():
-            if rest.startswith(key):
+            if rest in {key, key+"ni", key+"nı", key+"u", key+"yi", key+"ı"}:
                 return Command("launch", exe), last_site
         return None
     if toks[-1] in SEARCH_VERBS and len(toks) >= 2:
@@ -96,19 +175,14 @@ def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | No
 
 
 def route(text: str) -> list[Command] | None:
-    clauses = [c for c in _SPLIT.split(text) if c and c.strip()]
     cmds: list[Command] = []
     last_site: str | None = None
-    for raw in clauses:
-        norm = normalize(tr_lower(raw))
-        if norm.startswith("yaz ") and len(norm) > 4:   # yazılacak metin büyük/küçük harfiyle aynen kalır
-            body = raw.strip()[3:].strip()
-            if body:
-                cmds.append(Command("type_native", body))
-                continue
-        for lead in _LEAD:
-            if norm.startswith(lead):
-                norm = norm[len(lead):]
+    for raw in _parts(text):
+        direct = _literal(raw) or _desktop(raw)
+        if direct:
+            cmds.append(direct)
+            continue
+        norm = _spoken(normalize(raw))
         res = _clause(norm, last_site)
         if res is None:
             return None

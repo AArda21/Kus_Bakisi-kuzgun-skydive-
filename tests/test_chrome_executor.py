@@ -279,3 +279,28 @@ async def test_disconnect_during_submit_must_not_repeat_click():
     st["ctxs"][0].pages[0].text_map["Gönder"] = [button]
     assert not (await ex.run(Command("click", "Gönder"))).ok
     assert len(st["attach"]) == 1
+
+
+async def test_voice_youtube_second_video_without_planner():
+    from kus_bakisi.pipeline import Pipeline
+    from kus_bakisi.router import route
+    ex, st = make()
+    await ex.connect()
+    page = st["ctxs"][0].pages[0]
+    videos = [El(), El()]
+    page.sel_map["ytd-video-renderer a#video-title"] = videos
+    page.url = "about:blank"
+
+    async def search(url):
+        page.url = url
+
+    page.goto = search
+    # Arama yeni sekme açsa da aynı sahte sonuç listesini döndür.
+    st["ctxs"][0].new_page = lambda: existing(page)
+    p = Pipeline(route, None, ex, None)
+    r = await p.handle_text("YouTube'a gir, lofi müzik ara, ikinci sonucu aç", None)
+    assert r.source == "router" and videos[1].clicked and not videos[0].clicked
+
+
+async def existing(page):
+    return page

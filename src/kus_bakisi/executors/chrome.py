@@ -7,13 +7,14 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Awaitable, Callable, Literal
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from ..commands import Command
 from ..config import Settings
 from ..state import TabInfo
 from . import StepResult
 
+VIDEO_SELECTOR = "ytd-video-renderer a#video-title"
 RESULT_SELECTOR = "#search a:has(h3)"
 BLANK_URLS = ("about:blank", "chrome://newtab/", "chrome://new-tab-page/")
 SCROLL_PX = 600
@@ -176,8 +177,14 @@ class ChromeExecutor:
             data = await (await self._page()).evaluate(READ_JS)
             return StepResult(True, "", observation=format_observation(data if isinstance(data, dict) else {}))
         elif v == "click_nth":
-            loc = (await self._page()).locator(RESULT_SELECTOR)
+            page = await self._page()
+            video = urlsplit(page.url).hostname in {"youtube.com", "www.youtube.com"}
+            loc = page.locator(VIDEO_SELECTOR if video else RESULT_SELECTOR)
             n = int(arg)
+            if n <= 0:
+                return StepResult(False, "sonuç sırası pozitif olmalı")
+            if await loc.count() < n and video:
+                await loc.nth(n - 1).wait_for(state="visible")
             if await loc.count() < n:
                 return StepResult(False, f"{n}. sonuç bulunamadı")
             await loc.nth(n - 1).click()
