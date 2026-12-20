@@ -18,14 +18,17 @@ class GroqChat(private val key: () -> String, private val http: Http = UrlHttp()
     override suspend fun completeDeep(system: String, user: String): String? = call(system, user, true)
     private suspend fun call(system: String, user: String, deep: Boolean): String? {
         val k = key().trim(); if (k.isEmpty()) return null
-        while (mi < models.size) {
-            val r = http.post("https://api.groq.com/openai/v1/chat/completions", mapOf("Authorization" to "Bearer $k", "Content-Type" to "application/json"),
-                LlmPlanner.groqBody(models[mi], system, user, if (deep) 2500 else 700, if (deep) "high" else "low"))
+        val h = mapOf("Authorization" to "Bearer $k", "Content-Type" to "application/json")
+        var i = mi
+        while (i < models.size) {
+            val r = http.post("https://api.groq.com/openai/v1/chat/completions", h, LlmPlanner.groqBody(models[i], system, user, if (deep) 2500 else 700, if (deep) "high" else "low"))
             if (r != null) return LlmPlanner.extractContent(r)
+            if (NetLog.code == 429) { i++; continue }          // hız sınırı modele özel: bu çağrı için sıradaki modeli dene, kalıcı değiştirme
             if (!NetLog.modelGone()) return null
-            mi++
+            i++; mi = maxOf(mi, i)
         }
-        mi = 0; return null
+        if (mi >= models.size) mi = 0
+        return null
     }
 }
 

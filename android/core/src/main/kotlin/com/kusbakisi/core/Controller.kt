@@ -105,7 +105,20 @@ class Controller(
         val past = history.toList()
         remember("Sen: ${text.take(200)}")
         // "… X hakkında araştır …" gibi karmaşık cümleler: ekran ajanı internette araştıramaz, araştırma moduna git.
-        if (researcher != null && projects != null) Research.topic(text)?.let { topic -> projectVerb(Command("research", topic)); return }
+        if (researcher != null && projects != null && Regex("araştır|arastir").containsMatchIn(Text.normalize(text))) {
+            val store = projects
+            val model = agentModel?.takeIf { it.ready() && !it.trainsOnData }
+            val longText = Text.normalize(router.clean(text)).split(" ").size > LONG_WORDS
+            val plan = if (longText && model != null) Research.parsePlan(try { model.completeDeep(Research.PLAN_SYSTEM, text.take(600)) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }) else null
+            if (plan != null) {
+                val name = plan.project.ifBlank { plan.topic.replaceFirstChar { it.uppercase() } }
+                if (name !in store.names()) store.append(name, "Proje başladı")
+                sink("→ plan: proje \"$name\", konu \"${plan.topic}\"" + (if (plan.prompt) ", sonunda prompt" else ""))
+                if (researchVerb(plan.topic, store, name, plan.purpose) && plan.prompt && !stopped) promptVerb(store, name, plan.purpose)
+                return
+            }
+            Research.topic(text)?.let { topic -> projectVerb(Command("research", topic)); return }
+        }
         // Uzun/karışık cümlelerde önce yapay zekâ anlasın; kısa net komutlar modelsiz ve anında.
         val long = Text.normalize(router.clean(text)).split(" ").size > LONG_WORDS
         val aiAvailable = agentReady() || planner != null
@@ -287,19 +300,20 @@ class Controller(
 
     private var lastPrompt: String = ""
 
-    private suspend fun researchVerb(topic: String, store: ProjectStore): Boolean {
+    private suspend fun researchVerb(topic: String, store: ProjectStore, nameOverride: String? = null, purpose: String = ""): Boolean {
         val model = agentModel?.takeIf { it.ready() }
         val r = researcher
         if (model == null || r == null) { say("Araştırma için ⚙ Ayarlar'a Groq ya da Claude anahtarı gir."); return false }
         if (model.trainsOnData) { say("Araştırma yalnızca eğitimde veri kullanmayan modelle yapılır."); return false }
         if (Safety.secretReason(topic).isNotEmpty()) { say("Bu konu olmaz."); return false }
-        val name = talk?.name ?: topic.replaceFirstChar { it.uppercase() }.take(40)
+        val name = nameOverride?.takeIf { it.isNotBlank() } ?: talk?.name ?: topic.replaceFirstChar { it.uppercase() }.take(40)
         say("\"$topic\" konusunu internette araştırıyorum. Biraz sürebilir; \"dur\" dersen bırakırım.")
         NetLog.last = ""
         val res = try { r.run(topic, "", { sink("→ $it") }) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
         if (stopped) { say("Durduruldu."); return false }
         if (res == null) { say("Yeterli kaynak bulup özetleyemedim." + aiHint()); return false }
         if (name !in store.names()) store.append(name, "Proje başladı")
+        if (purpose.isNotBlank()) store.append(name, "Amaç: $purpose")
         store.append(name, "Araştırma: $topic (${clock().toLocalDate()})")
         res.notes.forEach { store.append(name, it) }
         store.append(name, "Kaynaklar: " + res.sources.take(6).joinToString(", "))
@@ -307,11 +321,11 @@ class Controller(
         return true
     }
 
-    private suspend fun promptVerb(store: ProjectStore): Boolean {
-        val name = talk?.name ?: store.names().lastOrNull() ?: run { say("Önce bir proje notu ya da araştırma gerekli."); return false }
+    private suspend fun promptVerb(store: ProjectStore, nameOverride: String? = null, purpose: String = ""): Boolean {
+        val name = nameOverride?.takeIf { it.isNotBlank() } ?: talk?.name ?: store.names().lastOrNull() ?: run { say("Önce bir proje notu ya da araştırma gerekli."); return false }
         val model = agentModel?.takeIf { it.ready() } ?: run { say("Prompt için ⚙ Ayarlar'a Groq ya da Claude anahtarı gir."); return false }
         NetLog.last = ""
-        val p = try { model.complete(Research.systemPrompt(name, about()), "PROJE NOTLARI:\n" + store.read(name).takeLast(6000)) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }?.trim()
+        val p = try { model.complete(Research.systemPrompt(name, about(), purpose), "PROJE NOTLARI:\n" + store.read(name).takeLast(6000)) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }?.trim()
         if (p.isNullOrEmpty()) { say("Prompt yazamadım." + aiHint()); return false }
         if (Safety.secretReason(p).isNotEmpty()) { say("Prompt gizli bilgi gibi bir şey içeriyor; paylaşmadım."); return false }
         lastPrompt = p

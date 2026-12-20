@@ -868,3 +868,31 @@ class VerifyAndPlanTest {
     }
     @Test fun complexDetection() { assertTrue(Agent.isComplex("ayarlara gir ardından ekrana bak arama kutusunu bul ve oraya yaz")); assertFalse(Agent.isComplex("bu kanalın en eski videosunu bul")) }
 }
+
+class ResearchPlanTest {
+    @Test fun longSentenceBecomesProjectResearchAndPrompt() = runBlocking {
+        val seen = mutableListOf<String>()
+        val model = object : ChatModel { override val trainsOnData = false
+            override suspend fun complete(system: String, user: String): String? = when {
+                system.contains("PROJE:") -> "PROJE: Caretta\nKONU: caretta carettaların yaşaması ve yaşatılması\nAMAÇ: Carettaları yaşatmak\nPROMPT: evet"
+                system.contains("arama sorgusunu") -> "caretta caretta koruma"
+                system.contains("araştırdı") -> { seen += user; "NOT: Caretta caretta nesli tehlike altında [1]\nÖzet." }
+                else -> { seen += system; "Prompt metni" } } }
+        val store = MemoryProjects(); val sent = mutableListOf<Command>()
+        val plat = object : Platform { override suspend fun run(cmd: Command): StepResult { sent += cmd; return StepResult(true) } }
+        val c = Controller(Router(), plat, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, {}, agentModel = model, projects = store, researcher = Researcher(ResearchTest.Web(), model))
+        c.handle("simdi once ana ekrana gel ve bir proje baslat adi caretta olacak ve internete git caretta carettalarin yasamasi ve yasatilmasi hakkinda arastirma yap buldugun sonuclari projeye kaydet ardindan claudea bu proje hakkinda bir prompt yaz proje amaci carettalari yasatmak")
+        val md = store.read("Caretta")
+        assertTrue(md.contains("Amaç: Carettaları yaşatmak")); assertTrue(md.contains("nesli tehlike altında")); assertEquals("share_text", sent.last().verb)
+        assertTrue(seen.any { it.contains("PROJE AMACI") && it.contains("Carettaları yaşatmak") })
+    }
+    @Test fun groqRateLimitFallsBackToNextModelWithoutLosingFirst() = runBlocking {
+        val used = mutableListOf<String>()
+        val http = object : Http { override suspend fun post(url: String, headers: Map<String, String>, body: String): String? {
+            val m = Regex("\"model\":\"([^\"]+)\"").find(body)!!.groupValues[1]; used += m
+            return if (used.size == 1) { NetLog.code = 429; NetLog.last = "HTTP 429"; null } else """{"choices":[{"message":{"content":"tamam"}}]}""" } }
+        val g = GroqChat({ "k" }, http, listOf("a/one", "b/two"))
+        assertEquals("tamam", g.complete("s", "u")); assertEquals(listOf("a/one", "b/two"), used)
+        used.clear(); assertEquals("tamam", g.complete("s", "u")); assertEquals("a/one", used.first())
+    }
+}
