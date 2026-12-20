@@ -6,45 +6,31 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
+import android.text.InputType
 import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
-import com.kusbakisi.core.Controller
-import com.kusbakisi.core.LlmPlanner
+import android.widget.*
 import com.kusbakisi.core.NoteStore
-import com.kusbakisi.core.Router
 import com.kusbakisi.core.Safety
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
-import java.util.Locale
 
 class PrefsNotes(ctx: Context) : NoteStore {
     private val sp = ctx.getSharedPreferences("kus", Context.MODE_PRIVATE)
     override fun all(): List<String> {
         val arr = JSONArray(sp.getString("notes", "[]"))
-        return List(arr.length()) { arr.getString(it) }
+        return List(arr.length()) { arr.getString(it) }.filter { Safety.secretReason(it).isEmpty() }
     }
+
     override fun add(text: String): Boolean {
         val t = text.trim()
         val cur = all()
@@ -55,157 +41,242 @@ class PrefsNotes(ctx: Context) : NoteStore {
 }
 
 class MainActivity : Activity() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val ui = Handler(Looper.getMainLooper())
-    private lateinit var log: TextView
-    private lateinit var scroll: ScrollView
+    private val app get() = application as KusApp
+    private val input by lazy { SpeechInput(this) }
+    private val dark by lazy { resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES }
+    private val canvas by lazy { Color.parseColor(if (dark) "#151B19" else "#F3F6F3") }
+    private val paper by lazy { Color.parseColor(if (dark) "#23302B" else "#FFFFFF") }
+    private val ink by lazy { Color.parseColor(if (dark) "#F2F6F1" else "#19281F") }
+    private val muted by lazy { Color.parseColor(if (dark) "#B8C8C2" else "#485E55") }
+    private val green = Color.rgb(0, 117, 89)
+    private lateinit var page: LinearLayout
     private lateinit var status: TextView
-    private lateinit var input: EditText
+    private lateinit var live: TextView
+    private lateinit var answer: TextView
     private lateinit var mic: Button
-    private lateinit var controller: Controller
-    private val router = Router()
-    private var current: Job? = null
-    private var recognizer: SpeechRecognizer? = null
-    private var tts: TextToSpeech? = null
-
-    override fun onCreate(b: Bundle?) {
-        super.onCreate(b)
-        tts = TextToSpeech(this) { st -> if (st == TextToSpeech.SUCCESS) tts?.language = Locale("tr", "TR") }
-        controller = Controller(router, PhonePlatform(applicationContext, router), PrefsNotes(this), scope, ::ask, ::say,
-            queue = deviceTimers(this),
-            preferences = com.kusbakisi.core.LocalPreferences(DeviceStore(this)),
-            planner = com.kusbakisi.core.CachedPlanner(com.kusbakisi.core.ChainPlanner(listOf(
-                com.kusbakisi.core.GeminiPlanner({ getSharedPreferences("kus", MODE_PRIVATE).getString("gemini_key", "") ?: "" }),
-                LlmPlanner({ getSharedPreferences("kus", MODE_PRIVATE).getString("groq_key", "") ?: "" })))))
-        setContentView(buildUi())
-        val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
-        if (android.os.Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
-        requestPermissions(perms.toTypedArray(), 1)
-        say("Hazır. Mikrofon düğmesine basıp konuş ya da yaz. Örnek: \"YouTube'u aç, sonra sonraki video\".")
+    private var current = 0
+    private var afterPermission: (() -> Unit)? = null
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+    private fun shape(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
+    private fun col() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    private fun label(s: String, size: Int = 16, color: Int = ink) = TextView(this).apply {
+        text = s
+        textSize = size.toFloat()
+        setTextColor(color)
+        setPadding(dp(6), dp(6), dp(6), dp(6))
     }
 
-    override fun onResume() { super.onResume(); refreshStatus() }
-
-    override fun onDestroy() {
-        scope.cancel(); recognizer?.destroy(); tts?.shutdown(); super.onDestroy()
+    private fun button(s: String, bg: Int = paper, fg: Int = ink, click: () -> Unit) = Button(this).apply {
+        text = s
+        isAllCaps = false
+        textSize = 15f
+        setTextColor(fg)
+        setTypeface(typeface, Typeface.BOLD)
+        background = shape(bg, 18)
+        setPadding(dp(10), dp(10), dp(10), dp(10))
+        minHeight = dp(50)
+        setOnClickListener { click() }
     }
 
-    private fun refreshStatus() {
-        val on = KusService.instance != null
-        status.text = if (on) "● Erişilebilirlik servisi açık" else "○ Servis kapalı: dokunma/kaydırma/yazma için Erişilebilirlik'ten aç"
-        status.setTextColor(if (on) Color.rgb(0, 120, 60) else Color.rgb(180, 60, 0))
+    private fun LinearLayout.line(v: View) = addView(v, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
+    private fun row(vararg views: View) = LinearLayout(this).apply {
+        views.forEach { addView(it, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(2), 0, dp(2), 0) }) }
     }
 
-    private fun buildUi(): LinearLayout {
-        fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(32), dp(16), dp(16)) }
-        root.addView(TextView(this).apply { text = "Kuş Bakışı"; textSize = 26f })
-        status = TextView(this).apply { textSize = 14f; setPadding(0, dp(4), 0, dp(8)) }
-        root.addView(status)
-        root.addView(Button(this).apply {
-            text = "Erişilebilirlik ayarlarını aç"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        })
-        root.addView(Button(this).apply {
-            text = "Yapay zekâ anahtarları (Gemini / Groq)"
-            setOnClickListener { askKey() }
-        })
-        scroll = ScrollView(this)
-        log = TextView(this).apply { textSize = 15f; setPadding(dp(4), dp(8), dp(4), dp(8)) }
-        scroll.addView(log)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        input = EditText(this).apply {
-            hint = "Komut yaz…"; imeOptions = EditorInfo.IME_ACTION_SEND; setSingleLine(true)
-            setOnEditorActionListener { _, _, _ -> send(text.toString()); text.clear(); true }
-        }
-        root.addView(input)
-        val row = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        mic = Button(this).apply { text = "🎤 Konuş"; textSize = 18f; setOnClickListener { listen() } }
-        val stop = Button(this).apply { text = "⏹ Dur"; textSize = 18f; setOnClickListener { send("dur") } }
-        row.addView(mic, LinearLayout.LayoutParams(0, dp(64), 2f))
-        row.addView(stop, LinearLayout.LayoutParams(0, dp(64), 1f))
-        root.addView(row)
-        return root
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.statusBarColor = canvas
+        window.navigationBarColor = canvas
+        if (!dark) window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        app.initSpeech()
+        val root = col().apply { setBackgroundColor(canvas); setPadding(dp(16), dp(10), dp(16), dp(14)) }
+        root.addView(label("Kuş Bakışı   ·   Astra", 24).apply { typeface = Typeface.DEFAULT_BOLD })
+        status = label("", 14, muted)
+        root.line(status)
+        page = col()
+        val scroller = ScrollView(this).apply { addView(page) }
+        root.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
+        val tabs = arrayOf("Komut", "Geçmiş", "Ayarlar")
+        root.line(row(*tabs.mapIndexed { index, title -> button(title) { show(index); scroller.scrollTo(0, 0) } }.toTypedArray()))
+        root.addView(button("■   Dur", Color.rgb(177, 49, 45), Color.WHITE) { app.stop() })
+        setContentView(root)
+        show(0)
     }
 
-    private fun askKey() {
-        val sp = getSharedPreferences("kus", MODE_PRIVATE)
-        fun field(h: String, k: String) = EditText(this).apply { hint = h; setSingleLine(true); setText(if ((sp.getString(k, "") ?: "").isEmpty()) "" else "") }
-        val g = field("Gemini anahtarı (aistudio.google.com, ücretsiz)", "gemini_key")
-        val q = field("Groq anahtarı (console.groq.com, ücretsiz)", "groq_key")
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 0); addView(g); addView(q) }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Yapay zekâ anahtarları")
-            .setMessage("Anlamadığım cümleleri çözmek için yalnızca söylediğin cümle gider; ekran içeriği asla gitmez. Önce Gemini, olmazsa Groq denenir. Boş alan o anahtarı değiştirmez; silmek için tek boşluk yaz.")
-            .setView(box)
-            .setPositiveButton("Kaydet") { _, _ ->
-                val e = sp.edit()
-                for ((f, k) in listOf(g to "gemini_key", q to "groq_key")) {
-                    val raw = f.text.toString()
-                    if (raw.isEmpty()) continue
-                    e.putString(k, raw.trim())
-                }
-                e.apply(); say("Kaydedildi.")
+    override fun onResume() { super.onResume(); app.activity = this; refresh() }
+    override fun onPause() {
+        stopInput()
+        if (app.activity === this) app.activity = null
+        super.onPause()
+    }
+
+    fun refresh() {
+        val access = if (KusService.instance == null) "Erişilebilirlik kapalı" else "Erişilebilirlik açık"
+        status.text = access + if (app.wake == null) "   ·   Bas ve konuş" else "   ·   Kuş dinliyor"
+        if (::answer.isInitialized) answer.text = app.result
+        if (current != 0) show(current)
+    }
+
+    private fun show(index: Int) {
+        current = index
+        page.removeAllViews()
+        when (index) {
+            0 -> home()
+            1 -> {
+                page.line(label("Son komutlar", 22))
+                page.line(label("Yalnız bu oturumdaki kısa komutlar. Tekrar etmek için dokun.", 15, muted))
+                if (app.history.rows.isEmpty()) page.line(label("Henüz tekrarlanacak komut yok."))
+                app.history.rows.forEach { raw -> page.line(button("↻   $raw") { show(0); app.submit(raw) }) }
+                page.line(button("Geçmişi temizle") { app.setting("Oturum geçmişi silinsin mi?") { app.history.clear() } })
             }
-            .setNegativeButton("Vazgeç", null).show()
-    }
-
-    private fun say(msg: String) {
-        ui.post {
-            log.append("• $msg\n")
-            scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
-            tts?.speak(msg.take(200), TextToSpeech.QUEUE_FLUSH, null, "kus")
+            2 -> settings()
         }
     }
 
-    private fun send(text: String) {
-        val t = text.trim()
-        if (t.isEmpty()) return
-        log.append("> $t\n")
-        if (router.isStop(t)) { controller.stop(); current?.cancel(); tts?.stop(); say("Durdum."); return }
-        current = scope.launch { controller.handle(t) }
+    private fun home() {
+        live = label("“YouTube’da kedi ara, ikinci videoyu aç”", 18, muted).apply { gravity = Gravity.CENTER; minLines = 2 }
+        page.line(live)
+        mic = button("Konuş", green, Color.WHITE) { permissions { listen() } }.apply {
+            background = shape(green, 100)
+            textSize = 20f
+            setCompoundDrawablesWithIntrinsicBounds(0, android.R.drawable.ic_btn_speak_now, 0, 0)
+            compoundDrawablePadding = dp(6)
+            contentDescription = "Mikrofonu aç ve komut ver"
+        }
+        page.addView(mic, LinearLayout.LayoutParams(dp(146), dp(146)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setMargins(0, dp(8), 0, dp(16))
+        })
+        answer = label(app.result, 17).apply {
+            background = shape(paper, 20)
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+        }
+        page.line(answer)
+        val text = EditText(this).apply {
+            hint = "Komut yaz"
+            setTextColor(ink)
+            setHintTextColor(muted)
+            setSingleLine()
+            imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            isSaveEnabled = false
+        }
+        fun send() {
+            val raw = text.text.toString()
+            text.text.clear()
+            app.submit(raw)
+        }
+        text.setOnEditorActionListener { _, action, _ -> if (action == EditorInfo.IME_ACTION_SEND) { send(); true } else false }
+        page.line(text)
+        page.line(button("Uygula") { send() })
     }
 
-    /** Riskli işlerde Evet/Hayır sorar; 15 sn cevap yoksa HAYIR sayılır. */
-    private suspend fun ask(reason: String): Boolean = withContext(Dispatchers.Main) {
-        withTimeoutOrNull(15_000) {
-            suspendCancellableCoroutine { cont ->
-                val d = AlertDialog.Builder(this@MainActivity).setTitle("Onay gerekli").setMessage("$reason\n\nDevam edilsin mi?")
-                    .setPositiveButton("Evet") { _, _ -> if (cont.isActive) cont.resume(true) {} }
-                    .setNegativeButton("Hayır") { _, _ -> if (cont.isActive) cont.resume(false) {} }
-                    .setOnCancelListener { if (cont.isActive) cont.resume(false) {} }.create()
-                d.show()
-                cont.invokeOnCancellation { d.dismiss() }
-            }
-        } ?: false
+    fun transcript(text: String) {
+        if (::live.isInitialized) live.text = if (Safety.secretReason(text).isEmpty()) text.take(140) else "Hassas içerik gizlendi."
+    }
+
+    fun stopInput() {
+        input.close()
+        if (::mic.isInitialized) mic.text = "Konuş"
     }
 
     private fun listen() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            say("Mikrofon izni gerekli."); requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1); return
+        if (app.wake != null) { app.wake?.direct(); return }
+        mic.text = "Dinliyorum"
+        input.start(false, ::transcript) { raw, _ ->
+            mic.text = "Konuş"
+            if (raw != null) { transcript(raw); app.submit(raw) }
+            else transcript("Ses gelmedi. Tekrar dokunabilirsin.")
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) { say("Bu telefonda konuşma tanıma yok."); return }
-        recognizer?.destroy()
-        recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
-            setRecognitionListener(object : RecognitionListener {
-                override fun onResults(r: Bundle?) {
-                    mic.text = "🎤 Konuş"
-                    r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { send(it) }
+    }
+
+    private fun permissions(ready: () -> Unit) {
+        val needed = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) needed += Manifest.permission.POST_NOTIFICATIONS
+        val missing = needed.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) ready()
+        else { afterPermission = ready; requestPermissions(missing.toTypedArray(), 4) }
+    }
+
+    override fun onRequestPermissionsResult(code: Int, names: Array<out String>, grants: IntArray) {
+        super.onRequestPermissionsResult(code, names, grants)
+        val action = afterPermission
+        afterPermission = null
+        window.decorView.post {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) action?.invoke()
+            else app.say("Mikrofon izni yok. Komutunu yazabilirsin.")
+        }
+    }
+
+    private fun settings() {
+        page.line(label("Ayarlar", 22))
+        page.line(label("Riskli işlemlerde her zaman onay istenir. 15 saniye sessizlik, hayır sayılır.", 15, muted))
+        fun option(title: String, task: () -> Unit) = page.line(button(title, click = task))
+        option("Erişilebilirlik izni") {
+            app.setting("Erişilebilirlik ayarları açılsın mı?") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        }
+        option(if (app.wake == null) "“Kuş” ile dinlemeyi başlat" else "Dinlemeyi durdur") {
+            if (app.wake != null) app.stop()
+            else if (!SpeechInput.onDevice(this)) app.say("Yerel tanıma yok. Konuş düğmesini kullanabilirsin.")
+            else permissions {
+                app.setting("Mikrofonu bildirimle açık tutup cihazda “Kuş” sözcüğünü dinleyeyim mi?") {
+                    stopInput()
+                    startForegroundService(Intent(this, WakeService::class.java))
                 }
-                override fun onError(e: Int) { mic.text = "🎤 Konuş"; say("Anlayamadım, tekrar dene.") }
-                override fun onReadyForSpeech(p: Bundle?) { mic.text = "🎤 Dinliyorum…" }
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(v: Float) {}
-                override fun onBufferReceived(b: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onPartialResults(p: Bundle?) {}
-                override fun onEvent(t: Int, p: Bundle?) {}
-            })
-            startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            })
+            }
         }
+        val voice = app.prefs.getBoolean("voice", true)
+        option(if (voice) "Sesli yanıtı kapat" else "Sesli yanıtı aç") {
+            app.setting("Cihazdaki Türkçe sesi kullanma ayarı değişsin mi?") {
+                app.prefs.edit().putBoolean("voice", !voice).apply()
+            }
+        }
+        option("Gemini ve Groq anahtarları") { keys() }
+        option(if (app.patterns.learning) "Öğrenmeyi kapat" else "Öğrenmeyi aç") {
+            app.submit(if (app.patterns.learning) "öğrenmeyi kapat" else "öğrenmeyi aç")
+        }
+        option("Öğrendiklerini göster") { show(0); app.submit("öğrendiklerini göster") }
+        option("Öğrenilenleri sil") { app.submit("öğrendiklerini sil") }
+        option("Rahatsız Etme erişimi") {
+            app.setting("Bildirim ilkesi ayarları açılsın mı?") { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+        }
+        option("Uygulama ve pil ayarları") {
+            app.setting("Uygulama bilgisi açılsın mı?") {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+            }
+        }
+        page.line(label("Xiaomi veya MIUI uygulamayı kapatırsa otomatik başlatma ve pil kısıtlarını incele. Dinleme kendiliğinden açılmaz.", 14, muted))
+        page.line(label(app.result, 15))
+    }
+
+    private fun keys() {
+        fun keyField(name: String) = EditText(this).apply {
+            hint = name
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            isSaveEnabled = false
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        val gemini = keyField("Gemini")
+        val groq = keyField("Groq")
+        val box = col().apply { setPadding(dp(18), 0, dp(18), 0); addView(gemini); addView(groq) }
+        AlertDialog.Builder(this).setTitle("İsteğe bağlı planlayıcı")
+            .setMessage("Çözülemeyen uygun komutlar önce Gemini’ye, gerekirse Groq’a gider. Ekran iletilmez. Boş alan eski anahtarı korur.")
+            .setView(box).setPositiveButton("Kaydet") { _, _ ->
+                app.setting("Yeni anahtarlar bu cihazda saklansın mı?") {
+                    val e = app.prefs.edit()
+                    for ((field, key) in listOf(gemini to "gemini_key", groq to "groq_key")) {
+                        val value = field.text.toString().trim()
+                        if (value.isNotEmpty()) e.putString(key, value)
+                        field.text.clear()
+                    }
+                    e.apply()
+                }
+            }.setNeutralButton("İkisini sil") { _, _ ->
+                app.setting("İki anahtar da silinsin mi?") { app.prefs.edit().remove("groq_key").remove("gemini_key").apply() }
+            }.setNegativeButton("Vazgeç", null).create().apply {
+                window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                show()
+            }
     }
 }

@@ -19,7 +19,7 @@ class KusService : AccessibilityService() {
 
     override fun onServiceConnected() { instance = this }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-    override fun onInterrupt() {}
+    override fun onInterrupt() { (application as KusApp).stop() }
     override fun onUnbind(intent: android.content.Intent?): Boolean { clearReading(); instance = null; return super.onUnbind(intent) }
     override fun onDestroy() { clearReading(); instance = null; super.onDestroy() }
 
@@ -79,6 +79,7 @@ class KusService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_SECURE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP }
         getSystemService(WindowManager::class.java).addView(panel, params)
         reading = panel
+        (application as KusApp).speakLocal(text)
         panel.postDelayed({ if (reading === panel) clearReading() }, 9_000)
     }
 }

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Kuş Bakışı</string>
+    <string name="app_name">Kuş Bakışı · Astra</string>
     <string name="service_desc">Sesli komutlarınla telefondaki düğmelere dokunur, kaydırır ve yazı yazar. Parola alanlarına asla yazmaz; riskli işlemlerde önce sorar. Ekran içeriği telefondan çıkmaz.</string>
 </resources>

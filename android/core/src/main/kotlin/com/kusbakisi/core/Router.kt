@@ -60,6 +60,8 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         private val SPLIT_WORDS = Regex("\\s+(?:ardından|ve sonra|sonra)\\s+|(?<=\\s(?:aç|git|ara|izle|çal|oynat|kapat|bul|artır|kıs|tıkla|bas)) ve\\s+")
     }
 
+    fun isNoise(text: String) = FastCommands.ignore(text)
+
     fun isStop(text: String): Boolean {
         val n = Text.normalize(WAKE.replaceFirst(text.trim(), ""))
         return "dur" in n.split(" ") || n in setOf("dur", "dur dur", "bekle", "iptal", "iptal et", "durdur", "hepsini durdur", "vazgeç", "yeter")

@@ -25,7 +25,7 @@ object Apps {
         "instagram" to "com.instagram.android", "whatsapp" to "com.whatsapp", "telegram" to "org.telegram.messenger",
         "tiktok" to "com.zhiliaoapp.musically", "chatgpt" to "com.openai.chatgpt", "claude" to "com.anthropic.claude")
     val messengers = setOf("com.whatsapp", "com.whatsapp.w4b", "com.instagram.android", "org.telegram.messenger")
-    fun blocked(pkg: String) = pkg == "com.kusbakisi.app" || pkg.contains(Regex("""(?:^|\.)(?:dialer|incallui|contacts|phone|mms|messaging|sms)(?:\.|$)"""))
+    fun blocked(pkg: String) = pkg in setOf("com.kusbakisi.app", "com.kusbakisi.app.astra") || pkg.contains(Regex("""(?:^|\.)(?:dialer|incallui|contacts|phone|mms|messaging|sms)(?:\.|$)"""))
 }
 
 internal object ScreenLanguage {

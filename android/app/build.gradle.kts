@@ -6,11 +6,11 @@ android {
     namespace = "com.kusbakisi.app"
     compileSdk = 34
     defaultConfig {
-        applicationId = "com.kusbakisi.app"
+        applicationId = "com.kusbakisi.app.astra"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 21
+        versionName = "1.0-astra"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
