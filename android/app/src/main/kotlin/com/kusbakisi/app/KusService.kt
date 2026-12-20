@@ -14,21 +14,22 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Ekrandaki öğelere dokunma, kaydırma, yazma ve genel tuşlar. Parola alanlarına ASLA yazmaz/okumaz. */
 class KusService : AccessibilityService() {
     companion object {
-        @Volatile var instance: KusService? = null
+        @Volatile private var current = java.lang.ref.WeakReference<KusService>(null)
+        val instance: KusService? get() = current.get()
     }
 
-    override fun onServiceConnected() { instance = this }
+    override fun onServiceConnected() { current = java.lang.ref.WeakReference(this) }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() { (application as KusApp).stop() }
-    override fun onUnbind(intent: android.content.Intent?): Boolean { clearReading(); instance = null; return super.onUnbind(intent) }
-    override fun onDestroy() { clearReading(); instance = null; super.onDestroy() }
+    override fun onUnbind(intent: android.content.Intent?): Boolean { clearReading(); if (instance === this) current.clear(); return super.onUnbind(intent) }
+    override fun onDestroy() { clearReading(); if (instance === this) current.clear(); super.onDestroy() }
 
     fun global(name: String): Boolean = when (name) {
         "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
         "home" -> performGlobalAction(GLOBAL_ACTION_HOME)
         "recents" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
         "notifications" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
-        "screenshot" -> performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+        "screenshot" -> android.os.Build.VERSION.SDK_INT >= 28 && performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
         else -> false
     }
 

@@ -2,4 +2,7 @@
 <resources>
     <string name="app_name">Kuş Bakışı · Astra</string>
     <string name="service_desc">Sesli komutlarınla telefondaki düğmelere dokunur, kaydırır ve yazı yazar. Parola alanlarına asla yazmaz; riskli işlemlerde önce sorar. Ekran içeriği telefondan çıkmaz.</string>
+    <string name="status_line">%1$s   ·   %2$s</string>
+    <string name="listening">Dinliyorum</string>
+    <string name="talk">Konuş</string>
 </resources>

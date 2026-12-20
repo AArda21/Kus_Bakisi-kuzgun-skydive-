@@ -24,6 +24,9 @@
         android:name=".KusApp"
         android:usesCleartextTraffic="false"
         android:label="@string/app_name"
+        android:icon="@drawable/ic_astra"
+        android:dataExtractionRules="@xml/extraction_rules"
+        android:fullBackupContent="@xml/no_backup"
         android:allowBackup="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <service android:name=".WakeService" android:exported="false" android:foregroundServiceType="microphone" />

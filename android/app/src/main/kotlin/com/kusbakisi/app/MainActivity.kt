@@ -88,7 +88,14 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         window.statusBarColor = canvas
         window.navigationBarColor = canvas
-        if (!dark) window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        if (Build.VERSION.SDK_INT >= 30) {
+            val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
+        } else if (!dark) {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
         app.initSpeech()
         val root = col().apply { setBackgroundColor(canvas); setPadding(dp(16), dp(10), dp(16), dp(14)) }
         root.addView(label("Kuş Bakışı   ·   Astra", 24).apply { typeface = Typeface.DEFAULT_BOLD })
@@ -113,7 +120,7 @@ class MainActivity : Activity() {
 
     fun refresh() {
         val access = if (KusService.instance == null) "Erişilebilirlik kapalı" else "Erişilebilirlik açık"
-        status.text = access + if (app.wake == null) "   ·   Bas ve konuş" else "   ·   Kuş dinliyor"
+        status.text = getString(R.string.status_line, access, if (app.wake == null) "Bas ve konuş" else "Kuş dinliyor")
         if (::answer.isInitialized) answer.text = app.result
         if (current != 0) show(current)
     }
@@ -177,14 +184,14 @@ class MainActivity : Activity() {
 
     fun stopInput() {
         input.close()
-        if (::mic.isInitialized) mic.text = "Konuş"
+        if (::mic.isInitialized) mic.setText(R.string.talk)
     }
 
     private fun listen() {
         if (app.wake != null) { app.wake?.direct(); return }
-        mic.text = "Dinliyorum"
+        mic.setText(R.string.listening)
         input.start(false, ::transcript) { raw, _ ->
-            mic.text = "Konuş"
+            mic.setText(R.string.talk)
             if (raw != null) { transcript(raw); app.submit(raw) }
             else transcript("Ses gelmedi. Tekrar dokunabilirsin.")
         }
