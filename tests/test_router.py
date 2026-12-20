@@ -41,3 +41,15 @@ def test_stop_word():
     assert is_stop_word("DUR!") is True
     assert is_stop_word("dur dur") is True
     assert is_stop_word("google'a git") is False
+
+
+@pytest.mark.parametrize("t", ["", "  ", "hmm", "ııı", "Ee", "eee", "şey", "a"])
+def test_is_noise_true(t):
+    from kus_bakisi.router import is_noise
+    assert is_noise(t) is True
+
+
+@pytest.mark.parametrize("t", ["google'a git", "dur", "kedi videoları ara"])
+def test_is_noise_false(t):
+    from kus_bakisi.router import is_noise
+    assert is_noise(t) is False

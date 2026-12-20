@@ -91,3 +91,17 @@ def route(text: str) -> list[Command] | None:
         cmd, last_site = res
         cmds.append(cmd)
     return cmds or None
+
+
+_FILLERS = {"hmm", "hım", "hımm", "ııı", "ıı", "ee", "eee", "eeee", "şey", "yani", "ah", "oh", "evet", "tamam"}
+
+
+def is_noise(text: str) -> bool:
+    """Boş, çok kısa ya da dolgu sesi mi? (hiçbir adım çalışmamalı)"""
+    toks = normalize(text).split()
+    if not toks:
+        return True
+    joined = "".join(toks)
+    if len(joined) < 3 and not is_stop_word(text):
+        return True
+    return all(t in _FILLERS or len(set(t)) == 1 for t in toks) and not is_stop_word(text)
