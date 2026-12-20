@@ -10,6 +10,9 @@ import com.kusbakisi.core.Controller
 import com.kusbakisi.core.EchoGuard
 import com.kusbakisi.core.GeminiPlanner
 import com.kusbakisi.core.GroqChat
+import com.kusbakisi.core.ClaudeChat
+import com.kusbakisi.core.ClaudePlanner
+import com.kusbakisi.core.ChainChat
 import com.kusbakisi.core.LlmPlanner
 import com.kusbakisi.core.Router
 import com.kusbakisi.core.Speech
@@ -57,10 +60,11 @@ object Brain {
                 })
             }
         }
+        val claude = ClaudeChat({ key("claude_key") })
         controller = Controller(router, PhonePlatform(app, router), PrefsNotes(app), scope, ::ask, ::say,
             speak = ::speak, usage = PrefsUsage(app), workflows = PrefsWorkflows(app),
-            planner = ChainPlanner(listOf(GeminiPlanner({ key("gemini_key") }), LlmPlanner({ key("groq_key") }))),
-            agentModel = GroqChat({ key("groq_key") }), facts = PrefsFacts(app))
+            planner = ChainPlanner(listOf(ClaudePlanner(claude), GeminiPlanner({ key("gemini_key") }), LlmPlanner({ key("groq_key") }))),
+            agentModel = ChainChat(listOf(claude, GroqChat({ key("groq_key") }))), facts = PrefsFacts(app))
     }
 
     private fun post(mine: Boolean, text: String) = ui.post {

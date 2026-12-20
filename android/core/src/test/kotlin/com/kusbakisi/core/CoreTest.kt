@@ -462,7 +462,7 @@ class PlannerTest {
             }
         }
         assertEquals(listOf(c("open_app", "youtube")), LlmPlanner({ "K" }, http).plan("yutubu aç bakalım"))
-        assertTrue(bodies[0].contains("openai/gpt-oss-120b")); assertTrue(bodies[1].contains("openai/gpt-oss-20b"))
+        assertTrue(bodies[0].contains("openai/gpt-oss-120b")); assertTrue(bodies[1].contains("llama-3.3-70b-versatile"))
         val gh = object : Http {
             override suspend fun post(url: String, headers: Map<String, String>, body: String): String? {
                 urls += url; NetLog.code = 401; NetLog.last = "HTTP 401 geçersiz anahtar"; return null
@@ -599,5 +599,26 @@ class Round1Test {
         assertEquals("media next", v("şarkıyı değiştir")); assertEquals("swipe prev 1 2", v("bir önceki videoya dön"))
         assertEquals("click_text beğen", v("beğen")); assertEquals("screen_read", v("ekranda ne yazıyor")); assertEquals("nav lock", v("kilitle telefonu"))
         assertEquals("alarm 07:00", v("alarm kur sabah yedi")); assertEquals("later 300 notify Süre doldu", v("5 dakika sonra beni uyandır"))
+    }
+}
+
+class ClaudeApiTest {
+    private fun claudeResp(t: String) = """{"id":"x","type":"message","role":"assistant","content":[{"type":"text","text":"${LlmPlanner.jsonEscape(t)}"}]}"""
+    @Test fun claudePlannerSendsKeyAndParses() = runBlocking {
+        val h = PlannerTest.FakeHttp(claudeResp("open_app spotify\nmedia play"))
+        val cmds = ClaudePlanner(ClaudeChat({ "sk-test" }, h)).plan("spotifyı aç çal")!!
+        assertEquals(listOf("open_app", "media"), cmds.map { it.verb })
+        assertEquals("sk-test", h.headers["x-api-key"]); assertEquals("2023-06-01", h.headers["anthropic-version"])
+        assertTrue(h.body.contains("claude-sonnet-5-5"))
+    }
+    @Test fun noKeyMeansNoCall() = runBlocking {
+        val h = PlannerTest.FakeHttp(claudeResp("media play"))
+        assertNull(ClaudePlanner(ClaudeChat({ "" }, h)).plan("x")); assertEquals("", h.body)
+    }
+    @Test fun chainChatSkipsUnreadyAndFallsBack() = runBlocking {
+        val none = ClaudeChat({ "" }, PlannerTest.FakeHttp(null))
+        val groq = GroqChat({ "G" }, PlannerTest.FakeHttp("""{"choices":[{"message":{"content":"done tamam"}}]}"""))
+        assertEquals("done tamam", ChainChat(listOf(none, groq)).complete("s", "u"))
+        assertFalse(ChainChat(listOf(none, groq)).trainsOnData)
     }
 }

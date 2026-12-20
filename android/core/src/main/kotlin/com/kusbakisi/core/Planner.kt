@@ -60,9 +60,9 @@ class LlmPlanner(
             "click_nth", "wf_save", "wf_run", "wf_list", "usage_suggest", "usage_show", "mem_add", "mem_list", "mem_forget", "tap_zone")
         const val MAX_COMMANDS = 6
         /** llama-3.3-70b-versatile 16 Ağustos 2026'da kapatıldı; sırayla denenir. */
-        val GROQ_MODELS = listOf("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.6-27b", "llama-3.1-8b-instant")
-        fun groqBody(model: String, system: String, user: String, maxTokens: Int): String {
-            val reasoning = if (model.startsWith("openai/gpt-oss")) ""","reasoning_effort":"low"""" else ""
+        val GROQ_MODELS = listOf("openai/gpt-oss-120b", "llama-3.3-70b-versatile", "qwen/qwen3.8-27b", "openai/gpt-oss-20b", "qwen/qwen3.6-27b", "llama-3.1-8b-instant")
+        fun groqBody(model: String, system: String, user: String, maxTokens: Int, effort: String = "low"): String {
+            val reasoning = if (model.startsWith("openai/gpt-oss")) ""","reasoning_effort":"$effort"""" else ""
             return """{"model":"$model","temperature":0,"max_tokens":$maxTokens$reasoning,"messages":[{"role":"system","content":"${jsonEscape(system)}"},{"role":"user","content":"${jsonEscape(user)}"}]}"""
         }
         val SYSTEM = """Sen "Kuş Bakışı" adlı, telefonu kullanıcının yerine kullanan çok akıllı bir Türkçe asistansın. Kullanıcı konuşma diliyle, yazım/tanıma hatalarıyla, Türkçe karaktersiz ya da yarım cümlelerle konuşabilir; niyetini ANLA ve uygun komutlara çevir. Önceki konuşma verilirse onu bağlam olarak kullan (ör. az önce sorduğun soruya cevap veriyorsa).
@@ -152,7 +152,7 @@ Genel bir soru sorarsa (ör. "Türkiye'nin başkenti ne") say ile kısa cevap ve
         if (k.isEmpty() || text.length > 300) return null
         while (mi < models.size) {
             val resp = http.post(url, mapOf("Authorization" to "Bearer $k", "Content-Type" to "application/json"),
-                groqBody(models[mi], SYSTEM, withHistory(text, history), 700))
+                groqBody(models[mi], SYSTEM, withHistory(text, history), 900, if (text.split(" ").size > 10) "medium" else "low"))
             if (resp != null) return parse(extractContent(resp) ?: return null)
             if (!NetLog.modelGone()) return null
             mi++
@@ -206,6 +206,53 @@ class ChainPlanner(private val planners: List<Planner>) : Planner {
     override suspend fun plan(text: String): List<Command>? = plan(text, emptyList())
     override suspend fun plan(text: String, history: List<String>): List<Command>? {
         for (p in planners) { val r = try { p.plan(text, history) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }; if (r != null) return r }
+        return null
+    }
+}
+
+/**
+ * İsteğe bağlı, ÜCRETLİ: Anthropic Claude API (kullanıcı kendi anahtarını cihazda girer). Anthropic API verisi varsayılan olarak
+ * eğitimde kullanılmaz; bu yüzden Groq gibi ekran içeriği de alabilir. Anahtar boşsa hiç kullanılmaz.
+ */
+class ClaudeChat(private val key: () -> String, private val http: Http = UrlHttp(),
+                 private val models: List<String> = CLAUDE_MODELS) : ChatModel {
+    private var mi = 0
+    companion object {
+        val CLAUDE_MODELS = listOf("claude-sonnet-5-5", "claude-haiku-5-5")
+        fun body(model: String, system: String, user: String, maxTokens: Int) =
+            """{"model":"$model","max_tokens":$maxTokens,"temperature":0,"system":"${LlmPlanner.jsonEscape(system)}","messages":[{"role":"user","content":"${LlmPlanner.jsonEscape(user)}"}]}"""
+    }
+    override val trainsOnData = false
+    override fun ready() = key().isNotBlank()
+    override suspend fun complete(system: String, user: String): String? {
+        val k = key().trim(); if (k.isEmpty()) return null
+        while (mi < models.size) {
+            val r = http.post("https://api.anthropic.com/v1/messages",
+                mapOf("x-api-key" to k, "anthropic-version" to "2023-06-01", "Content-Type" to "application/json"), body(models[mi], system, user, 900))
+            if (r != null) return GeminiPlanner.extractText(r)
+            if (!NetLog.modelGone()) return null
+            mi++
+        }
+        mi = 0; return null
+    }
+}
+
+class ClaudePlanner(private val chat: ChatModel) : Planner {
+    override suspend fun plan(text: String): List<Command>? = plan(text, emptyList())
+    override suspend fun plan(text: String, history: List<String>): List<Command>? {
+        if (!chat.ready() || text.length > 300) return null
+        return LlmPlanner.parse(chat.complete(LlmPlanner.SYSTEM, withHistory(text, history)) ?: return null)
+    }
+}
+
+/** Sırayla dener; hazır olmayan ya da cevap vermeyen modelden sonrakine geçer. */
+class ChainChat(private val models: List<ChatModel>) : ChatModel {
+    override val trainsOnData get() = models.any { it.trainsOnData }
+    override fun ready() = models.any { it.ready() }
+    override suspend fun complete(system: String, user: String): String? {
+        for (m in models) { if (!m.ready()) continue
+            val r = try { m.complete(system, user) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            if (r != null) return r }
         return null
     }
 }

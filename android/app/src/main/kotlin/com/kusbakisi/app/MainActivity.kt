@@ -282,20 +282,22 @@ class MainActivity : Activity() {
         }
         val q = field("Groq anahtarı (önerilen)", "groq_key")
         val g = field("Gemini anahtarı", "gemini_key")
+        val cl = field("Claude API anahtarı (isteğe bağlı, ücretli)", "claude_key")
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0)
             addView(TextView(context).apply {
                 textSize = 13f
                 text = "• Groq (console.groq.com, ücretsiz) — ÖNERİLEN: sesini Whisper ile çok daha doğru yazıya döker, arka planda dinler, ekranı görerek her uygulamada iş yapar. Groq verini eğitimde kullanmaz.\n" +
                     "• Gemini (aistudio.google.com, ücretsiz): yedek olarak serbest cümleleri anlar; ona yalnızca söylediğin cümle gider, ekran asla gitmez.\n" +
+                    "• Claude API (console.anthropic.com, ÜCRETLİ, isteğe bağlı): en iyi anlama. Claude.ai aboneliğin API yerine geçmez; ayrı API anahtarı gerekir, kullandıkça az bir ücret kesilir. Boş bırakırsan hiç kullanılmaz.\n" +
                     "Boş bırakılan alan değişmez; silmek için tek boşluk yaz."
             })
-            addView(q); addView(g)
+            addView(q); addView(g); addView(cl)
         }
         AlertDialog.Builder(this).setTitle("Ayarlar").setView(box)
             .setPositiveButton("Kaydet") { _, _ ->
                 val e = prefs.edit()
-                for ((f, k) in listOf(g to "gemini_key", q to "groq_key")) { val raw = f.text.toString(); if (raw.isNotEmpty()) e.putString(k, raw.trim()) }
+                for ((f, k) in listOf(g to "gemini_key", q to "groq_key", cl to "claude_key")) { val raw = f.text.toString(); if (raw.isNotEmpty()) e.putString(k, raw.trim()) }
                 e.apply(); refreshStatus(); Brain.note("Kaydedildi.")
             }
             .setNeutralButton("Diğer izinler…") { _, _ -> permissions() }
