@@ -64,6 +64,11 @@ Tırnaksız “yaz …” ifadesinden sonra cümlenin geri kalanı dikte kabul e
 - Claude / ChatGPT: "claude'u aç", "chatgpt'yi aç", "claude projeleri aç"; "Claude'a sor: <soru>", "ChatGPT'ye sor: <soru>"; "seçili yazıyı claude'a gönder"; "bu sayfayı chatgpt'ye özetlet".
   Gönderme HER ZAMAN onay ister (metin üçüncü tarafa gider). Kart/kimlik/parola içeren metin gönderilmez. Kendi Chrome oturumunu kullanır; oturum kapalıysa "yazı kutusu bulunamadı" der. Kutu seçicileri ve YouTube düğme seçicileri gerçek sitelerde DOĞRULANMADI.
 
+- Spotify çalma (Premium): "spotify duraklat", "spotify devam et", "spotify sonraki/önceki şarkı", "şu an ne çalıyor", "spotify'da çalışma müziği çal". Yeni izin kapsamları eklendi: token dosyasını silip yeniden giriş yapmak gerekir. Etkin bir Spotify cihazı açık olmalı. Arama uç noktası dev modunda kısıtlı olabilir (doğrulanmadı).
+- Saatli hatırlatma: "14:30'da hatırlat: nöbet" (en çok 12 saat sonrası; yalnızca uyarı, tekrar yok).
+- Notlar: "nota ekle: süt al", "notlarımı oku" (yerelde notlar.json; kart/kimlik/parola içeren not kaydedilmez).
+- Ekran görüntüsü: "ekran görüntüsü al" (Win+PrintScreen; yerelde Resimler\Ekran Görüntüleri'ne kaydolur, hiçbir yere gönderilmez).
+
 > Bunların hepsi yalnızca sahte nesnelerle test edildi; Windows/gerçek siteler okulda denenmeli.
 
 ## Sınırlar ve gizlilik

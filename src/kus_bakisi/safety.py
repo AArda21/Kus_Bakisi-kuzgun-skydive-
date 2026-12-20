@@ -25,7 +25,7 @@ _DANGEROUS_KEYS = {"ctrl+shift+delete", "ctrl+shift+del", "alt+f4", "win+r", "wi
 _DENIED_APPS = {"cmd", "powershell", "pwsh", "regedit", "wt", "terminal", "conhost"}
 _MODIFIERS = {"ctrl", "shift", "alt", "win"}
 _NAMED_KEYS = {"home", "end", "tab", "esc", "escape", "left", "right", "up", "down", "pageup",
-               "pagedown", "pgup", "pgdn", "enter", "return", "space", "del", "delete", "backspace"}
+               "pagedown", "pgup", "pgdn", "printscreen", "enter", "return", "space", "del", "delete", "backspace"}
 _SECRET_WORDS = ("parola", "sifre", "password")
 _CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
 _TCKN = re.compile(r"(?<!\d)[1-9]\d{10}(?!\d)")
@@ -134,6 +134,9 @@ def check(cmd: Command) -> Decision:
                 return Decision("deny", reason)
         what = {"@secili": "seçili metin", "@sayfa": "bu sayfanın içeriği"}.get(text, "yazdığın metin")
         return Decision("confirm", f"{what} {'Claude' if who == 'claude' else 'ChatGPT'} sohbetine gönderilecek")
+    elif cmd.verb == "note_add":
+        if not arg.strip() or len(arg) > 300 or secret_reason(arg):
+            return Decision("deny", "not boş, çok uzun ya da hassas içerik taşıyor")
     elif cmd.verb == "volume":
         if not re.fullmatch(r"mute|(?:up|down) (?:[1-9]|1\d|2[0-5])|set (?:\d|[1-9]\d|100)", arg.strip()):
             return Decision("deny", "ses: up|down 1-25, set 0-100 ya da mute")
@@ -184,7 +187,11 @@ def check(cmd: Command) -> Decision:
         sub = arg.split(" ", 1)[0]
         if sub == "merge":
             return Decision("confirm", "tüm playlistlerden yeni özel playlist oluşturulacak")
-        if sub != "list":
+        rest = arg.partition(" ")[2].strip()
+        if sub == "play" and rest:
+            if len(rest) > 80 or secret_reason(rest):
+                return Decision("deny", "arama metni geçersiz")
+        elif sub not in {"list", "pause", "next", "prev", "play", "now"} or (sub != "play" and rest):
             return Decision("deny", "bu Spotify işlemi desteklenmiyor")
     elif cmd.verb == "launch":
         if arg.strip().lower() == "settings":

@@ -28,7 +28,8 @@ from .executors import StepResult
 API = "https://api.spotify.com/v1"
 AUTH_URL = "https://accounts.spotify.com/authorize"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
-SCOPES = "playlist-read-private playlist-read-collaborative playlist-modify-private"
+SCOPES = ("playlist-read-private playlist-read-collaborative playlist-modify-private "
+          "user-modify-playback-state user-read-playback-state user-read-currently-playing")
 MAX_TRACKS = 10000
 PAGE = 50
 BATCH = 100
@@ -253,6 +254,49 @@ class SpotifyClient:
                 yield it
             nxt = data.get("next")
 
+    async def _player(self, method: str, path: str, body: dict | None = None):
+        r = await self._request(method, path, body=body)
+        if r.status_code in (200, 202, 204):
+            return r
+        if r.status_code == 404:
+            raise SpotifyError("Etkin Spotify cihazı yok; Spotify'ı bir cihazda aç ve bir şey çal")
+        if r.status_code == 403:
+            raise SpotifyError("Spotify çalma kontrolü reddedildi (Premium gerekir ya da izin eksik: "
+                               "token dosyasını silip yeniden giriş yap)")
+        raise SpotifyError(f"Spotify hatası {r.status_code}: {method} {urlsplit(path).path}")
+
+    async def pause(self):
+        await self._player("PUT", "/me/player/pause")
+
+    async def resume(self):
+        await self._player("PUT", "/me/player/play")
+
+    async def next(self):
+        await self._player("POST", "/me/player/next")
+
+    async def previous(self):
+        await self._player("POST", "/me/player/previous")
+
+    async def now_playing(self) -> str:
+        r = await self._player("GET", "/me/player/currently-playing")
+        if r.status_code == 204 or not r.content:
+            return "Şu an bir şey çalmıyor"
+        item = r.json().get("item") or {}
+        artists = ", ".join(a.get("name", "?") for a in item.get("artists", []))
+        return f"Çalan: {item.get('name', '?')}" + (f" — {artists}" if artists else "")
+
+    async def search_play(self, query: str) -> str:
+        data = await self._json("GET", "/search", {"q": query, "type": "playlist,track", "limit": 5})
+        for p in (data.get("playlists") or {}).get("items") or []:
+            if p and p.get("uri"):
+                await self._player("PUT", "/me/player/play", {"context_uri": p["uri"]})
+                return f"'{query}' playlisti çalıyor"
+        uris = [t["uri"] for t in (data.get("tracks") or {}).get("items") or [] if t and t.get("uri")]
+        if not uris:
+            return ""
+        await self._player("PUT", "/me/player/play", {"uris": uris})
+        return f"'{query}' için şarkılar çalıyor"
+
     async def playlists(self) -> list[dict]:
         return [p async for p in self._pages("/me/playlists", {"limit": PAGE}) if p]
 
@@ -313,6 +357,16 @@ class SpotifyExecutor:
                 names = ", ".join(str(p.get("name", "?")) for p in pls[:40])
                 text = f"{len(pls)} playlist: {names}"
                 return StepResult(True, text, observation=text)
+            if verb in {"pause", "next", "prev", "play"} and not rest.strip():
+                c = self._client
+                await {"pause": c.pause, "next": c.next, "prev": c.previous, "play": c.resume}[verb]()
+                return StepResult(True)
+            if verb == "now":
+                text = await self._client.now_playing()
+                return StepResult(True, text, observation=text)
+            if verb == "play":
+                text = await self._client.search_play(rest.strip())
+                return StepResult(bool(text), text or "Spotify'da sonuç bulunamadı")
             if verb == "merge":
                 r = await self._client.merge_playlists(rest.strip() or None)
                 skip = f", {r.playlists_skipped} playlist erişilemedi" if r.playlists_skipped else ""

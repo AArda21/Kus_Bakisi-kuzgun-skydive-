@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from urllib.parse import quote
 
 from .commands import Command
@@ -112,6 +113,10 @@ EXTRA_PHRASES = {
 _ASK = re.compile(r"^(claude|chat ?gpt|gpt)\s*['’]?\s*(?:a|e|ye|ya)\s+(?:şunu |bunu )?(?:sor|yaz|söyle)\s*[:,]\s*(.+)$", re.I | re.S)
 _ASK_SEL = re.compile(r"^(?:seçili (?:yazıyı|metni)|seçtiğim (?:yazıyı|metni))\s+(claude|chat ?gpt|gpt)\s*['’]?\s*(?:a|e|ye|ya)\s+(?:gönder|sor)$", re.I)
 _ASK_PAGE = re.compile(r"^(?:bu sayfayı|sayfayı)\s+(claude|chat ?gpt|gpt)\s*['’]?\s*(?:a|e|ye|ya)\s+(?:özetlet|özetlet|sor|gönder)$", re.I)
+_now = datetime.now
+_CLOCK = re.compile(r"^(?:saat )?(\d{1,2})[:.](\d{2})\s*(?:'|’)?\s*(?:de|da|te|ta)?\s+(?:bana |beni )?(?:hatırlat|uyar)(?:\s*[:,]\s*(.+))?$", re.I | re.S)
+_NOTE_ADD = re.compile(r"^(?:nota ekle|not al|not ekle|not düş)\s*[:,]\s*(.+)$", re.I | re.S)
+_SP_PLAY = re.compile(r"^spotify (?:da )?(.+) çal$")
 _PCT = re.compile(r"^(?:sesi yüzde (\d{1,3}) yap|yakınlaştır yüzde (\d{2,3}))$")
 _TAB_N = re.compile(r"^(\S+) sekmeye (?:geç|git)$")
 _UNITS = {"saniye": 1, "sn": 1, "dakika": 60, "dk": 60, "saat": 3600}
@@ -275,6 +280,18 @@ def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | No
         return Command("click_name", " ".join(toks[:-2])), last_site
     if len(toks) >= 3 and toks[-1] in {"geç", "geçsene"} and toks[-2].startswith("pencere"):
         return Command("focus_window", " ".join(toks[:-2])), last_site
+    if norm in {"notlarımı oku", "notlarımı listele", "notlarımı göster", "notları oku"}:
+        return Command("note_list"), last_site
+    sp = {"spotify duraklat": "pause", "spotify durdur": "pause", "spotify devam et": "play", "spotify sonraki şarkı": "next",
+          "spotify önceki şarkı": "prev", "spotify sonraki": "next", "spotify önceki": "prev", "şu an ne çalıyor": "now",
+          "spotify ne çalıyor": "now"}
+    if norm in sp:
+        return Command("spotify", sp[norm]), last_site
+    spm = _SP_PLAY.match(norm)
+    if spm:
+        return Command("spotify", f"play {spm.group(1)}"), last_site
+    if norm == "ekran görüntüsü al":
+        return Command("key", "win+printscreen"), last_site
     if norm in EXTRA_PHRASES:
         return EXTRA_PHRASES[norm], last_site
     pm = _PCT.match(norm)
@@ -334,6 +351,17 @@ def route(text: str) -> list[Command] | None:
         if am:
             who = "claude" if am.group(1).lower() == "claude" else "chatgpt"
             return [Command("ask", f"{who} {tail or am.group(2).strip()}")]
+    cm = _CLOCK.match(text.strip())
+    if cm and int(cm.group(1)) < 24 and int(cm.group(2)) < 60:
+        now = _now()
+        target = now.replace(hour=int(cm.group(1)), minute=int(cm.group(2)), second=0, microsecond=0)
+        secs = int((target - now).total_seconds())
+        if secs <= 0:
+            secs += 86400
+        return [Command("later", f"{secs} notify {(cm.group(3) or 'Süre doldu').strip()}")]
+    nm = _NOTE_ADD.match(text.strip())
+    if nm:
+        return [Command("note_add", nm.group(1).strip())]
     tm = _TIMER.match(text.strip())
     if tm:
         secs = int(tm.group(1)) * _UNITS[tr_lower(tm.group(2))]

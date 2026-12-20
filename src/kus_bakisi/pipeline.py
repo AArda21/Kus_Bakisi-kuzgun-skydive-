@@ -87,13 +87,13 @@ class RunReport:
 
 class Pipeline:
     def __init__(self, router, planner, dispatcher, watcher, on_event: Callable[[str, str], None] | None = None,
-                 vision=None, screenshot_fn=None, sleep=asyncio.sleep, workflows=None):
+                 vision=None, screenshot_fn=None, sleep=asyncio.sleep, workflows=None, notes=None):
         self.router, self.planner, self.dispatcher, self.watcher = router, planner, dispatcher, watcher
         self.vision, self.screenshot_fn = vision, screenshot_fn
         self._on_event = on_event
         self._stop = asyncio.Event()
         self._active: asyncio.Task | None = None
-        self._sleep, self.workflows = sleep, workflows
+        self._sleep, self.workflows, self.notes = sleep, workflows, notes
         self.timers: dict[int, asyncio.Task] = {}
         self._timer_seq = 0
         self._in_workflow = False
@@ -233,7 +233,7 @@ class Pipeline:
             if cmds and only_dictated_reads(text) and cmds[-1].verb in {"notepad_write", "type_native", "clipboard_set"} and all(
                     c.verb in {"launch", "type_native", "notepad_write", "clipboard_set"} for c in cmds):
                 self._read_only = False
-            else:
+            elif not (cmds and all(c.verb in {"note_list", "selection"} for c in cmds)):
                 cmds = None
         if cmds == []:
             return "none", "noise"
@@ -259,7 +259,7 @@ class Pipeline:
         if len(steps) >= MAX_STEPS and cmd.verb != "done":
             notes.append(f"Adım sınırına ({MAX_STEPS}) ulaşıldı.")
             return "limit"
-        if self._read_only and cmd.verb not in {"read", "selection", "list_controls", "look", "answer", "done"}:
+        if self._read_only and cmd.verb not in {"read", "selection", "note_list", "list_controls", "look", "answer", "done"}:
             notes.append("Salt okuma modunda bu işleme izin verilmedi.")
             steps.append((Command(cmd.verb), StepResult(False, "salt okuma")))
             return "denied"
@@ -312,6 +312,8 @@ class Pipeline:
         self._emit("working", action_name(cmd) if private else format_command(cmd))
         if cmd.verb == "look":
             return await self._look(confirm, steps, notes)
+        if cmd.verb in {"note_add", "note_list"}:
+            return self._note_step(cmd, steps, notes)
         if cmd.verb in {"later", "notify", "timers_cancel"}:
             return self._timer_step(cmd, steps, notes)
         if cmd.verb == "wait":
@@ -337,6 +339,23 @@ class Pipeline:
                 return "uncertain"
             notes.append(explain(cmd, res.detail))
             return "failed"
+        return "ok"
+
+    def _note_step(self, cmd: Command, steps, notes) -> str:
+        store = self.notes
+        if store is None:
+            notes.append("Notlar kapalı.")
+            steps.append((cmd, StepResult(False, "notlar kapalı")))
+            return "failed"
+        if cmd.verb == "note_add":
+            ok = store.add(cmd.arg)
+            notes.append("Not eklendi." if ok else "Not eklenemedi.")
+            steps.append((cmd, StepResult(ok)))
+            return "ok" if ok else "failed"
+        items = store.all()
+        text = ("Notlar: " + " | ".join(items[-10:])) if items else "Kayıtlı not yok."
+        notes.append(text)
+        steps.append((cmd, StepResult(True, "", observation=text)))
         return "ok"
 
     def _timer_step(self, cmd: Command, steps, notes) -> str:
