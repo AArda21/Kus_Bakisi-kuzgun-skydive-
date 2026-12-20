@@ -83,3 +83,14 @@ def test_schemeless_and_https_open_allowed():
 @pytest.mark.parametrize("a", ["cmd.exe", "PowerShell.exe"])
 def test_launch_exe_suffix_denied(a):
     assert act("launch", a) == "deny"
+
+
+@pytest.mark.parametrize("shortcut", ["ctrl+v", "CTRL + C", "shift+insert", "win+v", "ctrl+x", "ctrl+shift+v"])
+def test_keyboard_does_not_bypass_clipboard_policy(shortcut):
+    assert act("key", shortcut) == "deny"
+
+
+@pytest.mark.parametrize("verb", ["type", "type_native", "search", "clipboard_set"])
+def test_sensitive_content_in_middle_and_with_separators(verb):
+    assert act(verb, "benim şifrem abc") == "deny"
+    assert act(verb, "TC 123 456 789 01") == "deny"

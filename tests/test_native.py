@@ -306,3 +306,69 @@ async def test_corner_aborts_while_confirming():
     p = Pipeline(lambda _: [Command("click_name", "Sil")], None, Dispatcher(Rec(), Rec(), native=ex), FW())
     assert (await asyncio.wait_for(p.handle_text("sil düğmesine bas", prompt), .5)).stopped
     assert not b.calls
+
+
+class Clipboard(FakeBackend):
+    def __init__(self):
+        super().__init__()
+        self.title, self.owner, self.seq, self.text = "Notepad", "editor", 1, "İzmir çğıöşü"
+
+    def window_info(self):
+        return (1, self.title, "editor.exe")
+
+    def clipboard_info(self):
+        return self.seq, self.owner
+
+    def clipboard_read(self):
+        return self.text
+
+    def clipboard_set(self, text):
+        self.text = text
+        self.seq += 1
+
+
+@pytest.mark.parametrize("bad", ["bu şifrem abc", "4111.1111.1111.1111", "123 456 789 01", "PIN 1234"])
+async def test_clipboard_blocks_sensitive_values_at_both_boundaries(bad):
+    b = Clipboard()
+    b.text = bad
+    ex = NativeExecutor(b)
+    assert check(Command("clipboard_set", bad)).action == "deny"
+    assert (await ex.preflight(Command("clipboard_paste"))).action == "deny"
+    assert not (await ex.run(Command("clipboard_paste"))).ok and not b.calls
+
+
+@pytest.mark.parametrize("origin", ["title", "owner"])
+async def test_password_manager_window_or_clipboard_owner_denied(origin):
+    b = Clipboard()
+    setattr(b, origin, "KeePassXC")
+    ex = NativeExecutor(b)
+    assert (await ex.preflight(Command("clipboard_paste"))).action == "deny"
+    if origin == "title":
+        assert (await ex.preflight(Command("clipboard_set", "test"))).action == "deny"
+
+
+async def test_clipboard_is_local_and_bound_to_approved_version():
+    b = Clipboard()
+    ex = NativeExecutor(b)
+    p = Pipeline(lambda _: [parse_line("clipboard_paste")], None, Dispatcher(Rec(), Rec(), native=ex), FW())
+
+    async def change(reason):
+        b.clipboard_set("Değişti")
+        return True
+
+    r = await p.handle_text("yapıştır", change)
+    assert not b.calls and "değişti" in r.message
+    assert (await ex.run(Command("clipboard_set", "Iğdır"))).ok
+    r = await p.handle_text("yapıştır", yes)
+    assert b.calls == [("write", "Iğdır")] and "Iğdır" not in repr(r)
+
+
+@pytest.mark.parametrize("field", [None, ElementInfo("Password", False, "Edit"), ElementInfo("x", True, "Edit"),
+                                    ElementInfo("x", False, "Document")])
+async def test_no_writes_to_unverified_or_password_fields(field):
+    b = Clipboard()
+    b.focused = field
+    ex = NativeExecutor(b)
+    for cmd in [Command("type_native", "test"), Command("clipboard_paste")]:
+        assert not (await ex.run(cmd)).ok
+    assert not b.calls

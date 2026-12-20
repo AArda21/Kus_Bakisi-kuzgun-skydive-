@@ -9,7 +9,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-windows = ["pywinauto", "pyautogui", "keyboard"]
+windows = ["pywinauto", "pyautogui", "keyboard", "pyperclip", "pywin32", "psutil", "Pillow"]
 audio = ["sherpa-onnx", "sounddevice", "numpy"]
 dev = ["pytest", "pytest-asyncio"]
 

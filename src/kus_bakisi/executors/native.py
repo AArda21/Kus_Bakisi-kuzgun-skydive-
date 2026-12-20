@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from ..commands import Command
-from ..safety import Decision, check, is_risky_name
+from ..safety import Decision, check, is_risky_name, secret_reason
 from . import NATIVE_VERBS, StepResult
 
 COORD_VERBS = frozenset({"mouse_move", "click_at", "double_click_at", "right_click_at"})
@@ -28,6 +28,10 @@ class ElementInfo:
 
 
 class Backend(Protocol):
+    def window_info(self) -> tuple[int, str, str]: ...
+    def clipboard_info(self) -> tuple[int, str]: ...
+    def clipboard_read(self) -> str: ...
+    def clipboard_set(self, text: str) -> None: ...
     def key_down(self, key: str) -> None: ...
     def key_up(self, key: str) -> None: ...
     def screen_size(self) -> tuple[int, int]: ...
@@ -51,9 +55,42 @@ def move_duration(distance: float) -> float:
     return min(0.4, 0.05 + max(0.0, distance) / 4000)
 
 
+_MANAGERS = ("keepass", "bitwarden", "1password", "lastpass", "dashlane", "proton pass", "nordpass",
+             "password manager", "parola yöneticisi", "şifre yöneticisi", "parolalar", "passwords")
+
+
+def is_manager(name: str) -> bool:
+    return any(m in name.casefold() for m in _MANAGERS)
+
+
+def editable(el: ElementInfo | None) -> bool:
+    return bool(el and not el.is_password and not secret_reason(el.name)
+                and el.control_type.strip().lower() in TEXT_CONTROL_TYPES)
+
+
 class NativeExecutor:
     def __init__(self, backend: Backend):
         self.b = backend
+        self._approved_clipboard = None
+
+    def _clipboard(self, cmd: Command) -> tuple[Decision, str]:
+        window = self.b.window_info()
+        el = self.b.focused_element()
+        if not window[0] or is_manager(" ".join(window[1:])) or (el and (el.is_password or secret_reason(el.name))):
+            return Decision("deny", "korumalı pencerede pano kullanılamaz"), ""
+        if cmd.verb == "clipboard_set":
+            if secret_reason(cmd.arg):
+                return check(cmd), ""
+            return Decision("confirm", "pano değişecek", window), cmd.arg
+        if not editable(el):
+            return Decision("deny", "yazma hedefi güvenli değil"), ""
+        seq, owner = self.b.clipboard_info()
+        if not seq or not owner or is_manager(owner):
+            return Decision("deny", "pano kaynağı güvenli değil"), ""
+        text = self.b.clipboard_read()
+        if not text or len(text) > 4096 or secret_reason(text) or self.b.clipboard_info() != (seq, owner):
+            return Decision("deny", "pano boş, değişti veya hassas bilgi içeriyor"), ""
+        return Decision("confirm", "pano yapıştırılacak", (window, el, seq, owner)), text
 
     def monitors(self):
         if hasattr(self.b, "monitors"):
@@ -114,7 +151,19 @@ class NativeExecutor:
             n = int(parts[1]) if len(parts) == 2 and parts[1].isdigit() else 3
             self.b.wheel(n if parts[0] == "up" else -n)
             return StepResult(True)
+        if v in {"clipboard_set", "clipboard_paste"}:
+            current, text = self._clipboard(cmd)
+            approved, self._approved_clipboard = self._approved_clipboard, None
+            if current.action == "deny" or (approved and approved[0] == cmd and approved[1] != current):
+                return StepResult(False, "pano veya hedef güvenli değil")
+            if v == "clipboard_set":
+                self.b.clipboard_set(text)
+            else:
+                self.b.write(text)
+            return StepResult(True)
         if v == "type_native":
+            if not editable(self.b.focused_element()):
+                return StepResult(False, "parola veya doğrulanamayan alan")
             self.b.write(arg)
             return StepResult(True)
         if v == "click_name":
@@ -165,11 +214,15 @@ class NativeExecutor:
         """Çalıştırmadan önce gerçek ekran durumuna bakan ek güvenlik kontrolü."""
         v = cmd.verb
         try:
+            if v in {"clipboard_set", "clipboard_paste"}:
+                decision, _ = await asyncio.to_thread(self._clipboard, cmd)
+                self._approved_clipboard = cmd, decision
+                return decision
             if v == "type_native":
                 el = await asyncio.to_thread(self.b.focused_element)
                 if el is None:
                     return Decision("confirm", "yazılacak alan okunamadı (parola alanı olabilir)")
-                if el.is_password:
+                if el.is_password or secret_reason(el.name):
                     return Decision("deny", "parola alanına yazılmaz")
                 if el.control_type.strip().lower() not in TEXT_CONTROL_TYPES:
                     return Decision("confirm", "yazılacak alan türü belirsiz (parola kutusu olabilir)")
@@ -192,8 +245,7 @@ class NativeExecutor:
         except FailSafeAbort:
             return Decision("deny", "acil durdurma")
         except Exception:  # noqa: BLE001 - okunamadıysa körlemesine devam etme
-            if v == "type_native":
-                return Decision("confirm", "yazılacak alan okunamadı")
+            return Decision("deny", "hedef denetlenemedi")
         return Decision("allow")
 
 
@@ -210,6 +262,35 @@ class WindowsBackend:
         pyautogui.FAILSAFE = True
         pyautogui.PAUSE = 0.02
         self.pg = pyautogui
+
+    @staticmethod
+    def _window_info(hwnd):
+        import psutil
+        import win32gui
+        import win32process
+        if not hwnd:
+            raise RuntimeError("pencere bulunamadı")
+        _, pid = win32process.GetWindowThreadProcessId(hwnd)
+        return hwnd, win32gui.GetWindowText(hwnd), psutil.Process(pid).name()
+
+    def window_info(self):
+        import win32gui
+        return self._window_info(win32gui.GetForegroundWindow())
+
+    def clipboard_info(self):
+        import ctypes
+        import win32clipboard
+        seq = ctypes.windll.user32.GetClipboardSequenceNumber()
+        _, title, app = self._window_info(win32clipboard.GetClipboardOwner())
+        return seq, f"{title} {app}"
+
+    def clipboard_read(self):
+        import pyperclip
+        return pyperclip.paste()
+
+    def clipboard_set(self, text):
+        import pyperclip
+        pyperclip.copy(text)
 
     def key_down(self, key):
         import keyboard

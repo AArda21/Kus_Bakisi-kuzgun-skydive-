@@ -443,3 +443,9 @@ async def test_changing_confirm_target_blocks_action():
     p = Pipeline(lambda _: [Command("click_at", "here")], None, d, FakeWatcher())
     r = await p.handle_text("tıkla", yes)
     assert not d.ran and "değişti" in r.message
+
+
+async def test_sensitive_request_never_reaches_model():
+    p, planner, d = mk()
+    r = await p.handle_text("şifrem abc bunu kutuya yaz", yes)
+    assert not planner.calls and not d.ran and "abc" not in repr(r)

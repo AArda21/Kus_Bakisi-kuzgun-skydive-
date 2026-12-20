@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from .commands import Command
@@ -13,14 +13,14 @@ from .textnorm import normalize
 class Decision:
     action: Literal["allow", "confirm", "deny"]
     reason: str = ""
-    target: object = None  # yalnızca yerel eşitlik denetimi için
+    target: object = field(default=None, repr=False)  # yalnızca yerel eşitlik denetimi için
 
 
-_RISKY_STEMS = ("satın", "öde", "gönder", "sil", "ayar", "indir", "sipariş", "kaldır", "çöp", "dönüşüm", "recycle")
+_RISKY_STEMS = ("satın", "öde", "gönder", "sil", "ayar", "indir", "sipariş", "kaldır", "çöp", "dönüşüm", "recycle", "send", "delete", "buy", "pay", "download", "purchase", "remove", "settings")
 _DOWNLOAD_EXT = (".exe", ".msi", ".zip", ".rar", ".7z", ".dmg", ".bat", ".apk")
-_DANGEROUS_KEYS = {"ctrl+shift+delete", "ctrl+shift+del", "alt+f4", "win+r", "win+x", "ctrl+alt+delete"}
+_DANGEROUS_KEYS = {"ctrl+shift+delete", "ctrl+shift+del", "alt+f4", "win+r", "win+x", "ctrl+alt+delete", "enter", "return", "ctrl+enter", "delete", "del", "shift+delete", "win+i"}
 _DENIED_APPS = {"cmd", "powershell", "pwsh", "regedit", "wt", "terminal", "conhost"}
-_SECRET_WORDS = ("parola", "şifre", "sifre", "password", "pin")
+_SECRET_WORDS = ("parola", "şifre", "sifre", "password")
 _CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
 _TCKN = re.compile(r"(?<!\d)[1-9]\d{10}(?!\d)")
 _COORD_VERBS = ("mouse_move", "click_at", "double_click_at", "right_click_at")
@@ -32,6 +32,15 @@ _SCHEME = re.compile(r"^([a-z][a-z0-9+.-]*):", re.I)
 
 def is_risky_name(name: str) -> bool:
     return any(tok.startswith(_RISKY_STEMS) for tok in normalize(name).split())
+
+
+def secret_reason(text: str) -> str:
+    digits = re.sub(r"(?<=\d)[\s./()_–-]+(?=\d)", "", text)
+    if _CARD.search(digits) or _TCKN.search(digits) or re.search(r"\d{13,}", digits):
+        return "kart/kimlik numarası yazılmaz"
+    if any(t.startswith(_SECRET_WORDS) or t in {"pin", "pın"} for t in normalize(text).split()):
+        return "parola yazılmaz"
+    return ""
 
 
 def check(cmd: Command) -> Decision:
@@ -53,7 +62,11 @@ def check(cmd: Command) -> Decision:
         if not re.fullmatch(r"(shift|ctrl|alt|up|down|left|right) (?:[1-5]|[0-4]\.\d{1,2})", arg) or float(arg.split()[1]) <= 0:
             return Decision("deny", "desteklenmeyen tuş veya süre (en çok 5 sn)")
     elif cmd.verb == "key":
-        if arg.lower().replace(" ", "") in _DANGEROUS_KEYS:
+        keys = "".join(arg.lower().split()).split("+")
+        if (set(keys) & {"v", "insert", "ins"} and len(keys) > 1 or
+                set(keys) & {"c", "x"} and any(k.startswith(("ctrl", "control")) for k in keys)):
+            return Decision("deny", "pano için denetimli komut kullanın")
+        if "+".join(keys) in _DANGEROUS_KEYS:
             return Decision("confirm", f"tehlikeli kısayol: {arg}")
     elif cmd.verb in _COORD_VERBS:
         if not _COORD.match(arg.strip()):
@@ -64,12 +77,14 @@ def check(cmd: Command) -> Decision:
     elif cmd.verb == "wheel":
         if not _WHEEL.match(arg.strip()):
             return Decision("deny", "wheel up|down [adet] biçiminde olmalı")
-    elif cmd.verb in ("type", "type_native"):
-        if _CARD.search(arg) or _TCKN.search(arg):
-            return Decision("deny", "kart/kimlik numarası yazılmaz")
-        first = normalize(arg).split()[:1]
-        if first and first[0] in _SECRET_WORDS:
-            return Decision("deny", "parola yazılmaz")
+    elif cmd.verb in ("type", "type_native", "search", "clipboard_set"):
+        reason = secret_reason(arg)
+        if reason:
+            return Decision("deny", reason)
+        if cmd.verb == "clipboard_set":
+            return Decision("confirm", "panodaki metin değiştirilecek")
+    elif cmd.verb == "clipboard_paste":
+        return Decision("confirm", "pano içeriği odaktaki alana yazılacak")
     elif cmd.verb == "spotify":
         sub = arg.split(" ", 1)[0]
         if sub == "merge":

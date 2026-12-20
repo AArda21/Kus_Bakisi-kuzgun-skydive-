@@ -9,7 +9,7 @@ from .commands import Command, format_command
 from .executors import StepResult
 from .providers import AllProvidersFailed, ProviderError
 from .router import is_noise, is_stop_word
-from .safety import check
+from .safety import check, secret_reason
 from .textnorm import normalize
 
 Confirm = Callable[[str], Awaitable[bool]]
@@ -74,6 +74,10 @@ class Pipeline:
             return RunReport(source="none", stopped=True, message="Durduruldu")
         if is_noise(text):
             return RunReport()
+        reason = secret_reason(text)
+        if reason:
+            self._emit("idle", reason)
+            return RunReport(message=reason)
         if self._active is not None:
             return RunReport(message="Bir işlem sürüyor. Önce dur diyebilirsiniz.")
         self._stop.clear()
@@ -117,9 +121,6 @@ class Pipeline:
             outcome = "ok"
             for c in cmds:
                 outcome = await self._step(c, confirm, steps, notes)
-                if outcome == "denied":   # kullanıcının kendi cümlesinden gelen komutta atla, devam et
-                    outcome = "ok"
-                    continue
                 if outcome != "ok":
                     break
         elif len(normalize(text).split()) < 2:
@@ -170,7 +171,8 @@ class Pipeline:
             return "denied"
         if cmd.verb == "done":
             return "done"
-        self._emit("working", format_command(cmd))
+        private = cmd.verb in {"type", "type_native", "clipboard_set", "clipboard_paste"}
+        self._emit("working", action_name(cmd) if private else format_command(cmd))
         if cmd.verb == "look":
             return await self._look(confirm, steps, notes)
         if cmd.verb == "wait":

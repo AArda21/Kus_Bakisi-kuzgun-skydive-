@@ -7,9 +7,9 @@ VERBS = frozenset({
     "open", "search", "click", "click_nth", "type", "key", "launch",
     "switch_tab", "close_tab", "scroll", "wait", "done", "read", "spotify",
     "mouse_move", "click_at", "double_click_at", "right_click_at", "type_native", "click_name",
-    "hold", "focus_window", "list_controls", "drag", "wheel", "look",
+    "clipboard_set", "clipboard_paste", "hold", "focus_window", "list_controls", "drag", "wheel", "look",
 })
-_NO_ARG = {"close_tab", "done", "read", "list_controls", "look"}
+_NO_ARG = {"clipboard_paste", "close_tab", "done", "read", "list_controls", "look"}
 MAX_WAIT = 5
 
 
