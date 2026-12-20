@@ -98,7 +98,7 @@ class RunReport:
 
 class Pipeline:
     def __init__(self, router, planner, dispatcher, watcher, on_event: Callable[[str, str], None] | None = None,
-                 vision=None, screenshot_fn=None, sleep=asyncio.sleep, workflows=None, notes=None, projects=None, relay_fn=None, researcher=None):
+                 vision=None, screenshot_fn=None, sleep=asyncio.sleep, workflows=None, notes=None, projects=None, relay_fn=None, researcher=None, trace=None):
         self.router, self.planner, self.dispatcher, self.watcher = router, planner, dispatcher, watcher
         self.vision, self.screenshot_fn = vision, screenshot_fn
         self._on_event = on_event
@@ -106,6 +106,7 @@ class Pipeline:
         self._active: asyncio.Task | None = None
         self._sleep, self.workflows, self.notes = sleep, workflows, notes
         self.projects, self.relay_fn, self.researcher = projects, relay_fn, researcher
+        self.trace = trace
         self.timers: dict[int, asyncio.Task] = {}
         self._timer_seq = 0
         self._in_workflow = False
@@ -380,6 +381,8 @@ class Pipeline:
             return "stopped"
         if d.action == "deny":
             notes.append(f"Atlandı ({cmd.verb}): {d.reason}.")
+            if self.trace is not None:
+                self.trace.add("denied", cmd.verb, cmd.arg, d.reason)
             steps.append((cmd, StepResult(False, d.reason)))
             return "denied"
         if cmd.verb == "done":
@@ -417,6 +420,8 @@ class Pipeline:
             except Exception:
                 res = StepResult(False, "işlem sonucu alınamadı")
         steps.append((cmd, res))
+        if self.trace is not None:
+            self.trace.add("step", cmd.verb, cmd.arg, "ok" if res.ok else "failed")
         if res.abort:
             notes.append("Acil durdurma.")
             return "stopped"

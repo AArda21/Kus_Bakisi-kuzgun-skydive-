@@ -9,13 +9,15 @@ import json
 import time
 from pathlib import Path
 
-SENSITIVE_VERBS = {"type", "clipboard_set", "clipboard_paste", "note_add", "say", "share_text", "key_text"}
+# İzin listesi: yalnızca içerik taşımayan fiillerin argümanı yazılır; geri kalan her şeyde yalnızca uzunluk.
+SAFE_ARG_VERBS = {"open", "launch", "tab", "nav", "scroll", "wheel", "media", "volume", "key", "click_nth", "switch_tab",
+                  "close_tab", "window_close", "look", "read", "wait", "done", "zoom", "hold"}
 MAX_ARG = 80
 
 
 def redact(verb: str, arg: str) -> str:
-    """Hassas fiillerde içeriği gizle (yalnızca uzunluk), diğerlerinde kısalt."""
-    if verb in SENSITIVE_VERBS:
+    """İzin listesinde olmayan her fiilde içeriği gizle (yalnızca uzunluk); olanlarda kısalt."""
+    if verb not in SAFE_ARG_VERBS:
         return f"<{len(arg)} karakter>"
     return arg if len(arg) <= MAX_ARG else arg[:MAX_ARG] + "…"
 

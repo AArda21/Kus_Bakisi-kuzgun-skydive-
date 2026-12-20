@@ -10,6 +10,7 @@ from .config import Settings, load_settings
 from .executors import Dispatcher
 from .executors.chrome import ChromeExecutor
 from .executors.windows import WindowsExecutor
+from .trace import Trace
 from .pipeline import Confirm, Pipeline, RunReport
 from .planner import PlanCache, Planner
 from .providers import build_chain, build_vision_chain
@@ -46,7 +47,8 @@ class KusBakisi:
             if cid else None)
         self.pipeline = Pipeline(route, planner, Dispatcher(self.chrome, self.windows, self.spotify, self.native), self.watcher, on_event,
                                  vision=vision, screenshot_fn=default_screenshot, workflows=Workflows(base / "isler.json"), notes=Notes(base / "notlar.json"),
-                                 projects=ProjectMemory(base / "projeler.json"), relay_fn=self._relay, researcher=Researcher(self._chain))
+                                 projects=ProjectMemory(base / "projeler.json"), relay_fn=self._relay, researcher=Researcher(self._chain),
+                                 trace=None if os.environ.get("KUS_IZ") == "0" else Trace(base / "iz.jsonl"))
 
     async def _relay(self, topic, context, rounds, stopped, emit):
         rewrite = make_rewriter(self._chain) or self._no_rewrite

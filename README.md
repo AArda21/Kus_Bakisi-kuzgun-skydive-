@@ -2,6 +2,22 @@
 
 Windows için Türkçe sesli bilgisayar denetimi. Basit komutlar yerel yönlendiriciye, karmaşık istekler planlayıcıya gider. Windows, gerçek mikrofon, canlı siteler ve gerçek modelle test edilmedi. Linux testlerinin kapsamı ve elle kontrol adımları [kabul raporunda](docs/notes/ASTRA_RAPOR.md).
 
+## Arayüz (Skydive tarzı HUD)
+Sohbet penceresi yoktur. Ekranın altında, diğer uygulamaların üstünde yüzen küçük bir logo rozeti ve altında cevap yazısı görünür:
+dinlerken turkuaz ses çubukları, çalışırken dönen halkalar, onay gerekince ONAYLA/REDDET. Cevap kartı yazı bitince ~14 sn sonra kaybolur.
+Yazı kutusu yalnızca logoya tıklayınca ya da bir tuşa basınca açılır. **Esc** her zaman durdurur; sağ tık + sürükle HUD'ı taşır; sağ tık çift tıklama kapatır.
+Windows'ta arka plan şeffaf olacak şekilde yazıldı (`-transparentcolor`), **ama gerçek Windows'ta denenmedi**; yalnızca sanal ekranda (Xvfb) çizimi görüldü (`docs/ui/hud-durumlar.png`).
+Seçenekler: `KUS_UI=panel` (Edge/Chrome uygulama penceresinde web paneli), `KUS_UI=strip` (eski küçük şerit). tkinter yoksa şeride düşer.
+
+## Sağlık kontrolü ve iz günlüğü
+- `python -m kus_bakisi --kontrol`: hangi anahtar/paket/ayar hazır, hangisi eksik (anahtar DEĞERİ yazılmaz).
+- İz günlüğü `%LOCALAPPDATA%\KusBakisi\iz.jsonl`: yalnızca eylem türü ve sonucu; yazılan metin, pano ve arama içeriği kaydedilmez. Kapatmak için `KUS_IZ=0`.
+
+## Dürüst sınırlar (neler denendi, neler denenmedi)
+Denendi (otomatik testler, ~808): yönlendirici, planlayıcı, güvenlik/onay kuralları, araştırma ve prompt yazma akışı, iş sonu kontrolü, döngü algılama, iz günlüğü, HUD'ın ve web panelinin sanal ekranda açılması.
+**Denenmedi:** gerçek Windows, gerçek mikrofon/ses modeli, gerçek Edge/Chrome penceresi, gerçek API anahtarlarıyla model yanıtları, canlı siteler, HUD şeffaflığı.
+Basit işlerde tur sınırı 8, uzun/çok adımlı işlerde 12'dir; aynı (kaydırma/ses dışı) adım üst üste 3 kez denenirse ajan durur.
+
 ## Kurulum (Windows 10/11, Python 3.11+)
 ```
 python -m pip install -e ".[dev,windows,audio]"

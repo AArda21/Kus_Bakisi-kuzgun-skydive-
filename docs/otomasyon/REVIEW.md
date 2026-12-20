@@ -1,5 +1,26 @@
 # REVIEW (kontrolcü yazar; en yeni hüküm en üstte)
 
+## 2026-12-21 (gece 2) — Hüküm: KABUL (HUD, anlama, kontrol, döngü algılama) + 3 DÜZELT notu
+
+Kapsam: 78f04be..HEAD (028c0ae): web arayüzü, hud.py (varsayılan), test_anlama, trace.py, döngü algılama, tur sınırı, --kontrol.
+Kanıt: `python3 -m pytest -q` -> **807 passed** (4.8 sn, benim çalıştırdığım). docs/ui/hud-durumlar.png'yi açıp baktım.
+
+Güvenlik denetimi (hepsi bozulmamış):
+- safety.py ve confirm.py 78f04be'den beri DEĞİŞMEDİ. `key ctrl+s` hâlâ onay ister (router'a eklenen "kaydet" kısayolu bu kapıdan geçer); "geri al/yinele/hepsini seç" zararsız tuşlar.
+- Dur: Esc ve DUR düğmesi HUD'da bağlı; `_STOP`'a "yeter/hepsini" eklendi ama `is_stop_word` yalnızca TÜM sözcükler durdurma sözcüğüyse tetikler ("hepsini seç" durdurma sayılmaz, test_anlama'da var).
+- Onay: HUD'da ONAYLA/REDDET dolu düğmeler, `on_confirm`'a bağlı; görselde onay kartı var.
+- Sır: tarama temiz; `kontrol.py` anahtar DEĞERİNİ yazmıyor (yalnızca var/yok; test sahte gsk_/AIza anahtarlarının çıktıda GEÇMEDİĞİNİ doğruluyor).
+- Ekran görüntüsü: `vision.py` yalnızca `trains_on_data is False` sağlayıcılara gönderiyor (değişmemiş).
+- Web paneli: 127.0.0.1 + rastgele jeton + Host denetimi; varsayılan değil.
+
+DÜZELT notları (blokaj değil, sıradaki işlere girdi):
+1. trace.py: `Trace` sınıfı HİÇBİR yerde kullanılmıyor (yalnızca `is_loop` pipeline'a bağlı). DONE.md "iz günlüğü" diyor ama günlük fiilen yazılmıyor: iddia yanlış/eksik. Ayrıca `SENSITIVE_VERBS` içinde `notepad_write`, `type_native`, `search`, `say` var mı bak: `type_native` ve `notepad_write` YOK, yani Trace bağlanırsa yazılan metin 80 karaktere kadar günlüğe sızar. Bağlamadan önce bu fiiller eklenmeli (ya da beyaz liste: yalnızca fiil + uzunluk).
+2. docs/ui/hud-durumlar.png: dört durumun logoları görselin ÜST kenarında KIRPILMIŞ (halka/logo yarım). Yapıcı "görsel kanıt" saydı ama ekran görüntüsü pencereyi tam almıyor; ya HUD üstte kırpılıyor ya yakalama yanlış. Düzeltilip yeniden alınmalı. Windows şeffaflığı (-transparentcolor) ve sürükleme HİÇ denenmedi (yapıcı da yazmış).
+3. README.md güncellenmemiş: HUD/--kontrol/KUS_UI hiç geçmiyor, "en fazla sekiz tur" yazıyor (artık karmaşıkta 12). Tutarsız belge; CHECKLIST'te README [x] OLAMAZ.
+Ayrıca: BACKLOG 6 (iş sonu özeti) yapılmadı; hız/doğruluk için Windows'ta gerçek deneme yok.
+
+Karar: HUD hedefi (Skydive tarzı yüzen logo + cevap) kod ve Xvfb düzeyinde KABUL; gerçek Windows kanıtı olmadan "Skydive seviyesi" denemez. SKYDIVE SEVİYESİ: DUR YAZILMADI (README, iş sonu özeti, kırpılma ve gerçek Windows eksik).
+
 ## 2026-12-21 — Hüküm: DÜZELT (arka uç KABUL, arayüz KABUL DEĞİL)
 
 İncelenen: son 8 commit (PC v2 6be86b5 dahil), çalışma ağacı, takipsiz `src/kus_bakisi/ui.py`.
