@@ -201,3 +201,13 @@ async def test_vision_not_used_when_disabled_or_absent():
         assert "başarısız" in r.message.lower()
         if vision:
             assert vision.calls == 0
+
+
+async def test_screenshot_failure_does_not_crash():
+    async def boom():
+        raise RuntimeError("pyautogui yok")
+    planner = FakePlanner([[Command("click", "A")], [Command("click", "B")]])
+    vision = FakeVision(cmds=[Command("open", "https://ok.com")])
+    p = Pipeline(route, planner, FakeDispatcher(fail={"click"}), FakeWatcher(), vision=vision, screenshot_fn=boom)
+    r = await p.handle_text("zor bir iş yap lütfen", yes)
+    assert vision.calls == 0 and "başarısız" in r.message.lower()

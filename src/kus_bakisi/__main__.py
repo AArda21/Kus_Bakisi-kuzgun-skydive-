@@ -39,8 +39,11 @@ def main() -> None:
                 t = asyncio.create_task(app.handle_text(text, voice))
                 tasks.add(t)
                 t.add_done_callback(tasks.discard)
+                t.add_done_callback(lambda f: f.cancelled() or f.exception() is None
+                                    or strip.set("error", str(f.exception())))
 
-            await listen(settings, on_text, on_partial=lambda t: strip.set("listening", t))
+            await listen(settings, on_text, on_partial=lambda t: strip.set("listening", t),
+                         bypass=lambda t: is_stop_word(t) or voice.pending)
         except Exception as e:  # noqa: BLE001 - kullanıcıya şeritte göster
             strip.set("error", str(e))
             print("HATA:", e)

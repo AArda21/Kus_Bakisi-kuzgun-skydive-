@@ -28,6 +28,10 @@ class VoiceConfirm:
         finally:
             self._fut = None
 
+    @property
+    def pending(self) -> bool:
+        return self._fut is not None and not self._fut.done()
+
     def feed(self, text: str) -> bool:
         """Bekleyen onay varsa metni cevap sayar ve True döner."""
         if self._fut is None or self._fut.done():

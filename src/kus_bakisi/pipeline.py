@@ -130,7 +130,10 @@ class Pipeline:
                 return "ok"
             failure = failed
         if self.vision is not None and getattr(self.vision, "enabled", False) and self.screenshot_fn:
-            cmds = await self.vision.suggest(text, await self.screenshot_fn())
+            try:
+                cmds = await self.vision.suggest(text, await self.screenshot_fn())
+            except Exception:  # noqa: BLE001 - ekran görüntüsü alınamazsa yedek atlanır
+                cmds = []
             if cmds:
                 for c in cmds:
                     outcome = await self._step(c, confirm, steps, notes)

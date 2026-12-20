@@ -37,6 +37,16 @@ def strip_wake_word(text: str, words: tuple[str, ...]) -> str | None:
     return None
 
 
+def accept_text(text: str, wake_words: tuple[str, ...], ptt_recent: bool,
+                bypass: Callable[[str], bool] | None = None) -> str | None:
+    """Bitmiş cümleden hatta gidecek metni seç. `bypass` (Dur / bekleyen onay) sözsüz de geçer."""
+    if bypass is not None and bypass(text):
+        return text
+    if ptt_recent:
+        return text
+    return strip_wake_word(text, wake_words) or None
+
+
 def wer(ref: str, hyp: str) -> float:
     r, h = normalize(ref).split(), normalize(hyp).split()
     if not r:
@@ -153,7 +163,8 @@ async def mic_chunks(block_ms: int = 100) -> AsyncIterator:
 
 
 async def listen(settings: Settings, on_text: Callable[[str], Awaitable[None]],
-                 on_partial: Callable[[str], None] | None = None) -> None:
+                 on_partial: Callable[[str], None] | None = None,
+                 bypass: Callable[[str], bool] | None = None) -> None:
     """F9 basılıyken ya da uyandırma sözüyle başlayan her bitmiş cümleyi on_text'e verir."""
     tr = Transcriber(resolve_model_dir(settings))
     ptt = PushToTalk(settings.push_to_talk_key)
@@ -162,12 +173,9 @@ async def listen(settings: Settings, on_text: Callable[[str], Awaitable[None]],
             if on_partial:
                 on_partial(text)
             continue
-        if ptt.recently_held():
-            await on_text(text)
-            continue
-        rest = strip_wake_word(text, settings.wake_words)
-        if rest:
-            await on_text(rest)
+        accepted = accept_text(text, settings.wake_words, ptt.recently_held(), bypass)
+        if accepted:
+            await on_text(accepted)
 
 
 async def _demo() -> None:

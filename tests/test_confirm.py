@@ -25,3 +25,13 @@ async def test_feed_resolves_pending():
 async def test_timeout_means_no():
     vc = VoiceConfirm(timeout=0.05)
     assert await vc("x") is False
+
+
+async def test_pending_property_and_bypass_use():
+    vc = VoiceConfirm(timeout=1.0)
+    assert vc.pending is False
+    task = asyncio.create_task(vc("x"))
+    await asyncio.sleep(0.01)
+    assert vc.pending is True
+    vc.feed("hayır")
+    assert await task is False and vc.pending is False

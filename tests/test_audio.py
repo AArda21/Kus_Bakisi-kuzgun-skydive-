@@ -49,3 +49,17 @@ def test_transcriber_missing_files_message(tmp_path):
     with pytest.raises(FileNotFoundError) as e:
         Transcriber(tmp_path)
     assert "encoder.int8.onnx" in str(e.value)
+
+
+def test_accept_text_rules():
+    from kus_bakisi.audio import accept_text
+    stop = lambda t: t.strip().lower() == "dur"
+    # sözsüz Dur her zaman geçer
+    assert accept_text("dur", WORDS, False, stop) == "dur"
+    # sözsüz sıradan cümle düşer
+    assert accept_text("google'a git", WORDS, False, stop) is None
+    # bas-konuş ya da uyandırma sözüyle geçer
+    assert accept_text("google'a git", WORDS, True, stop) == "google'a git"
+    assert accept_text("kuş bakışı google'a git", WORDS, False, stop) == "google'a git"
+    # yalnızca uyandırma sözü: iletilecek bir şey yok
+    assert accept_text("kuş bakışı", WORDS, False, None) is None
