@@ -16,6 +16,7 @@ Confirm = Callable[[str], Awaitable[bool]]
 NO_MODEL_MSG = "Model şu an yok, yalnızca basit komutlar çalışır"
 MAX_ROUNDS = 8
 MAX_STEPS = 20
+MAX_LOOK_STEPS = 8
 
 
 @dataclass
@@ -49,6 +50,7 @@ class Pipeline:
         if is_noise(text):
             return RunReport()
         self._stop.clear()
+        self._task = text
         steps: list[tuple[Command, StepResult]] = []
         notes: list[str] = []
         cmds = self.router(text)
@@ -94,6 +96,8 @@ class Pipeline:
         if cmd.verb == "done":
             return "done"
         self._emit("working", format_command(cmd))
+        if cmd.verb == "look":
+            return await self._look(confirm, steps, notes)
         if cmd.verb == "wait":
             try:
                 await asyncio.wait_for(self._stop.wait(), float(cmd.arg))
@@ -111,6 +115,32 @@ class Pipeline:
         if not res.ok:
             notes.append(f"Adım başarısız: {format_command(cmd)} ({res.detail}).")
             return "failed"
+        return "ok"
+
+    async def _look(self, confirm: Confirm, steps, notes) -> str:
+        """Ekrana bak: ekran görüntüsü + öğe listesi → görüntü modeli → en çok 8 komut (her biri güvenlik kapısından geçer)."""
+        v = self.vision
+        if v is None or not getattr(v, "enabled", False) or not self.screenshot_fn:
+            notes.append("Ekran görme kapalı: KUS_VISION=1 ve Groq/NVIDIA anahtarı gerekir.")
+            steps.append((Command("look"), StepResult(False, "ekran görme kapalı, KUS_VISION=1 gerekir")))
+            return "failed"
+        try:
+            png = await self.screenshot_fn()
+        except Exception:  # noqa: BLE001
+            notes.append("Ekran görüntüsü alınamadı.")
+            steps.append((Command("look"), StepResult(False, "ekran görüntüsü alınamadı")))
+            return "failed"
+        extra = ""
+        try:
+            extra = (await self.dispatcher.run(Command("list_controls"))).observation
+        except Exception:  # noqa: BLE001
+            pass
+        cmds = [c for c in await v.suggest(getattr(self, "_task", ""), png, extra=extra) if c.verb != "look"]
+        for c in cmds[:MAX_LOOK_STEPS]:
+            outcome = await self._step(c, confirm, steps, notes)
+            if outcome != "ok":
+                return outcome
+        steps.append((Command("look"), StepResult(True)))
         return "ok"
 
     async def _plan(self, text: str, confirm: Confirm, steps, notes) -> str:

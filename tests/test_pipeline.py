@@ -237,3 +237,55 @@ async def test_step_limit():
     p, _, disp = mk(planner)
     r = await p.handle_text("çok adımlı iş yap lütfen", yes)
     assert len(disp.ran) == 20 and "sınır" in r.message.lower()
+
+
+class LookVision:
+    enabled = True
+
+    def __init__(self, cmds):
+        self.cmds, self.extra, self.calls = cmds, [], 0
+
+    async def suggest(self, task, png, extra=""):
+        self.calls += 1
+        self.extra.append(extra)
+        return list(self.cmds)
+
+
+async def test_look_runs_vision_suggestions():
+    vision = LookVision([Command("click_at", "5 5"), Command("key", "enter")])
+    planner = FakePlanner([[Command("look")]])
+    p = Pipeline(route, planner, FakeDispatcher(), FakeWatcher(), vision=vision, screenshot_fn=_png)
+    r = await p.handle_text("ekrana bakıp işi yap lütfen", yes)
+    assert vision.calls == 1 and "Tamam" in r.message
+    assert [c.verb for c in p.dispatcher.ran] == ["list_controls", "click_at", "key"]
+    assert "SAYFA" not in vision.extra[0]
+
+
+async def test_look_without_vision_fails_with_hint():
+    planner = FakePlanner([[Command("look")]])
+    p = Pipeline(route, planner, FakeDispatcher(), FakeWatcher(), vision=None, screenshot_fn=_png)
+    r = await p.handle_text("ekrana bakıp işi yap lütfen", yes)
+    assert "KUS_VISION" in r.message
+
+
+async def test_look_drops_nested_look_and_applies_safety():
+    vision = LookVision([Command("look"), Command("type_native", "4111 1111 1111 1111"), Command("key", "enter")])
+    planner = FakePlanner([[Command("look")]])
+    p = Pipeline(route, planner, FakeDispatcher(), FakeWatcher(), vision=vision, screenshot_fn=_png)
+    r = await p.handle_text("ekrana bakıp işi yap lütfen", yes)
+    ran = [c.verb for c in p.dispatcher.ran]
+    assert "type_native" not in ran and ran.count("look") == 0 and "key" in ran and vision.calls == 1
+
+
+async def test_look_nested_limit_and_stop():
+    vision = LookVision([Command("scroll", "down")] * 30)
+    planner = FakePlanner([[Command("look")]])
+    p = Pipeline(route, planner, FakeDispatcher(), FakeWatcher(), vision=vision, screenshot_fn=_png)
+    await p.handle_text("ekrana bakıp işi yap lütfen", yes)
+    assert len([c for c in p.dispatcher.ran if c.verb == "scroll"]) == 8
+    vision2 = LookVision([Command("scroll", "down")] * 5)
+    disp = FakeDispatcher()
+    p2 = Pipeline(route, FakePlanner([[Command("look")]]), disp, FakeWatcher(), vision=vision2, screenshot_fn=_png)
+    disp.on_run = p2.stop
+    r = await p2.handle_text("ekrana bakıp işi yap lütfen", yes)
+    assert r.stopped and len(disp.ran) <= 2

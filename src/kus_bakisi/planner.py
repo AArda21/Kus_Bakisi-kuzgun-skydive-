@@ -29,6 +29,7 @@ done                  bitti
 type_native <metin>   odaktaki kutuya gerçek klavyeyle yaz (Türkçe karakter sorunsuz)
 click_name <ad>       ekrandaki düğme/öğeyi adıyla bul ve tıkla (Windows UI Automation)
 click_at <x> <y>      ekran pikseline tıkla (double_click_at, right_click_at, mouse_move aynı biçim)
+look                  ekran görüntüsüne bak ve gerekli adımları ekran modeline yazdır (yalnızca başka yol yoksa)
 drag <x1> <y1> <x2> <y2>  sürükle-bırak
 wheel up|down [adet]  fare tekerleği (Chrome dışı uygulamalar için)
 focus_window <başlık> pencereyi öne getir
