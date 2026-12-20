@@ -51,7 +51,7 @@ search <google arama metni>
 yt_search <youtube arama metni>
 media next|prev|play|pause|toggle|mute|unmute
 volume up <1-15> | volume down <1-15> | volume set <0-100>
-scroll up|down
+scroll up|down|left|right
 swipe next|prev <video sayısı 1-50> <saniye 2-60>
 nav back|home|recents|notifications|screenshot
 click_text <ekranda yazan düğme/yazı>
@@ -141,4 +141,30 @@ class ChainPlanner(private val planners: List<Planner>) : Planner {
         for (p in planners) { val r = try { p.plan(text) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }; if (r != null) return r }
         return null
     }
+}
+
+/** Cihaz belleğinde kısa süreli. Ekran, dikte, kişi, URL, soru ve riskli adım saklanmaz. */
+class CachedPlanner(
+    private val delegate: Planner,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 }
+) : Planner {
+    private data class Entry(val time: Long, val steps: List<Command>)
+    private val entries = LinkedHashMap<String, Entry>(32, 0.75f, true)
+    private val reusable = setOf("media", "volume", "scroll", "nav", "swipe")
+
+    override suspend fun plan(text: String): List<Command>? {
+        if (!Safety.mayPlan(text)) return null
+        val key = text.trim()
+        val now = clock()
+        entries.entries.removeAll { now - it.value.time !in 0..600_000 }
+        entries[key]?.let { return it.steps.toList() }
+        val steps = delegate.plan(text) ?: return null
+        if (steps.isNotEmpty() && steps.all { it.verb in reusable && Safety.check(it).action == Action.ALLOW }) {
+            entries[key] = Entry(now, steps.toList())
+            if (entries.size > 32) entries.remove(entries.keys.first())
+        }
+        return steps
+    }
+
+    fun clear() = entries.clear()
 }

@@ -35,7 +35,9 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
             "yt_search" -> view(router.youtubeSearchUrl(a))
             "media" -> media(a)
             "volume" -> volume(a)
-            "scroll" -> KusService.instance?.let { StepResult(it.swipe(if (a == "down") "up" else "down"), "Kaydırılamadı") } ?: noService
+            "scroll" -> KusService.instance?.let { val finger = when (a) { "down" -> "up"; "up" -> "down"; else -> a }
+                if (it.swipe(finger)) StepResult(true) else StepResult(false, "Kaydırılamadı")
+             } ?: noService
             "swipe" -> swipe(a)
             "nav" -> {
                 val ok = KusService.instance?.global(a) == true
@@ -45,7 +47,7 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
                             .addCategory(android.content.Intent.CATEGORY_HOME).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                         StepResult(true, "")
                     } catch (e: Exception) { StepResult(false, "Yapılamadı") }
-                } else if (KusService.instance == null && a != "home") noService else StepResult(ok, "Yapılamadı")
+                } else if (KusService.instance == null && a != "home") noService else StepResult(ok, if (ok) "" else "Yapılamadı")
             }
             "click_text" -> KusService.instance?.let { StepResult(it.clickText(a), "'$a' yazılı öğe ekranda bulunamadı") } ?: noService
             "type" -> KusService.instance?.let { s -> s.typeText(a)?.let { StepResult(false, it) } ?: StepResult(true) } ?: noService

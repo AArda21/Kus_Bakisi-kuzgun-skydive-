@@ -19,7 +19,7 @@ class RouterTest {
     @Test fun openApps() {
         assertEquals(listOf(c("open_app", "whatsapp")), r.route("WhatsApp'ı aç"))
         assertEquals(listOf(c("open_app", "youtube")), r.route("youtube aç"))
-        assertEquals(listOf(c("open_app", "hesap makinesi")), r.route("hesap makinesini aç").let { listOf(c("open_app", "hesap makinesi")) })
+        assertEquals(listOf(c("open_app", "hesap makinesi")), r.route("hesap makinesini aç"))
         assertEquals(listOf(c("open_app", "spotify")), r.route("Spotify uygulamasını aç"))
     }
 

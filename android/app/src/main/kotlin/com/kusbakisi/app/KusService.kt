@@ -34,10 +34,17 @@ class KusService : AccessibilityService() {
     /** direction "up": parmak aşağıdan yukarı kayar (sayfa/video aşağı ilerler). */
     suspend fun swipe(direction: String): Boolean {
         val m = resources.displayMetrics
-        val x = m.widthPixels / 2f
-        val (from, to) = if (direction == "up") m.heightPixels * 0.75f to m.heightPixels * 0.25f
-        else m.heightPixels * 0.25f to m.heightPixels * 0.75f
-        val path = Path().apply { moveTo(x, from); lineTo(x, to) }
+        val w = m.widthPixels.toFloat()
+        val h = m.heightPixels.toFloat()
+        val path = Path().apply {
+            when (direction) {
+                "left" -> { moveTo(.78f*w, .5f*h); lineTo(.22f*w, .5f*h) }
+                "right" -> { moveTo(.22f*w, .5f*h); lineTo(.78f*w, .5f*h) }
+                "up" -> { moveTo(.5f*w, .75f*h); lineTo(.5f*w, .25f*h) }
+                "down" -> { moveTo(.5f*w, .25f*h); lineTo(.5f*w, .75f*h) }
+                else -> return false
+            }
+        }
         val done = CompletableDeferred<Boolean>()
         val ok = dispatchGesture(
             GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 250)).build(),

@@ -73,7 +73,7 @@ object Safety {
                 else secretReason(a).let { if (it.isNotEmpty()) deny(it) else allow() }
             "media" -> if (a in setOf("next", "prev", "play", "pause", "toggle", "mute", "unmute")) allow() else deny("geçersiz medya komutu")
             "volume" -> if (Regex("(?:up|down) (?:[1-9]|1[0-5])|set (?:\\d|[1-9]\\d|100)").matches(a)) allow() else deny("ses: up|down 1-15, set 0-100")
-            "scroll" -> if (a == "up" || a == "down") allow() else deny("scroll up|down")
+            "scroll" -> if (a in setOf("up", "down", "left", "right")) allow() else deny("scroll up|down|left|right")
             "swipe" -> {
                 val m = Regex("(next|prev) (\\d{1,2}) (\\d{1,2})").matchEntire(a)
                 if (m != null && m.groupValues[2].toInt() in 1..50 && m.groupValues[3].toInt() in 2..60) allow() else deny("swipe next|prev <1-50> <2-60 sn>")

@@ -52,6 +52,7 @@ class Controller(
 
     suspend fun handle(text: String) {
         if (router.isStop(text)) { stop(); say("Durdum."); return }
+        if (FastCommands.ignore(text)) return
         if (text.length > 600 || Safety.secretReason(text).isNotEmpty() || Safety.forbiddenRequest(text)) {
             say("Yapılamaz. Hassas bilgi, arama ve SMS desteklenmiyor.")
             return

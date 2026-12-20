@@ -37,6 +37,7 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
             "uygulamaları göster" to "recents", "bildirimleri aç" to "notifications", "bildirimleri göster" to "notifications",
             "bildirim paneli" to "notifications", "ekran görüntüsü al" to "screenshot",
         )
+        private val WAKE = Regex("""^(?:hey\s+)?(?:kuş|kus)(?:\s*[,!:]\s*|\s+|$)""", RegexOption.IGNORE_CASE)
         private val OPEN_VERBS = setOf("aç", "git", "gir", "başlat", "çalıştır")
         private val UNITS = mapOf("saniye" to 1, "sn" to 1, "dakika" to 60, "dk" to 60, "saat" to 3600)
         private val MATH_WORDS = mapOf("artı" to "+", "eksi" to "-", "çarpı" to "*", "kere" to "*", "bölü" to "/", "üssü" to "^")
@@ -60,12 +61,13 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
     }
 
     fun isStop(text: String): Boolean {
-        val n = Text.normalize(text)
-        return n in setOf("dur", "dur dur", "bekle", "iptal", "iptal et", "durdur", "hepsini durdur", "vazgeç", "yeter")
+        val n = Text.normalize(WAKE.replaceFirst(text.trim(), ""))
+        return "dur" in n.split(" ") || n in setOf("dur", "dur dur", "bekle", "iptal", "iptal et", "durdur", "hepsini durdur", "vazgeç", "yeter")
     }
 
     fun route(text: String): List<Command>? {
-        val raw = text.trim()
+        val raw = WAKE.replaceFirst(text.trim(), "")
+        if (raw.length > 600 || FastCommands.ignore(raw)) return null
         if (raw.isEmpty()) return null
         TYPE.matchEntire(raw)?.let { return listOf(Command("type", it.groupValues[1].trim())) }
         NOTE_ADD.matchEntire(raw)?.let { return listOf(Command("note_add", it.groupValues[1].trim())) }
@@ -115,7 +117,9 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
     }
 
     private fun clause(n0: String): List<Command>? {
-        val n = n0.split(" ").filter { it !in FILLERS }.joinToString(" ")
+        val plain = n0.split(" ").filter { it !in FILLERS }.joinToString(" ")
+        FastCommands.gesture(plain)?.let { return listOf(it) }
+        val n = FastCommands.correctSite(plain)
         if (n.isEmpty()) return null
         MEDIA[n]?.let { return listOf(Command("media", it)) }
         if (n in SWIPE_NEXT) return listOf(Command("swipe", "next 1 2"))
@@ -174,7 +178,7 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         }
         if (t.size >= 2 && t.last() in OPEN_VERBS) {
             var name = t.dropLast(1).joinToString(" ").removeSuffix(" uygulamasını").removeSuffix(" uygulaması").removeSuffix(" uygulamasi")
-            name = name.trim()
+            name = name.trim().replace(Regex("^hesap makinesini$"), "hesap makinesi")
             if (name.isNotEmpty() && name.split(" ").size <= 3) return listOf(Command("open_app", name))
         }
         return null
