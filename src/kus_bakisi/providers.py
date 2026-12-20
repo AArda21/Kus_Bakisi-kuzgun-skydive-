@@ -1,6 +1,7 @@
 """Ücretsiz LLM sağlayıcıları ve yedekli zincir."""
 from __future__ import annotations
 
+import base64
 import json
 import os
 from typing import AsyncIterator, Mapping, Protocol
@@ -26,7 +27,7 @@ class Provider(Protocol):
     name: str
     trains_on_data: bool
 
-    def stream(self, system: str, user: str) -> AsyncIterator[str]: ...
+    def stream(self, system: str, user: str, image_png: bytes | None = None) -> AsyncIterator[str]: ...
 
 
 class OpenAICompatProvider:
@@ -36,9 +37,13 @@ class OpenAICompatProvider:
         self.name, self.base_url, self.api_key, self.model = name, base_url.rstrip("/"), api_key, model
         self.trains_on_data, self._transport, self._timeout = trains_on_data, transport, timeout
 
-    async def stream(self, system: str, user: str) -> AsyncIterator[str]:
+    async def stream(self, system: str, user: str, image_png: bytes | None = None) -> AsyncIterator[str]:
+        content: object = user
+        if image_png is not None:
+            uri = "data:image/png;base64," + base64.b64encode(image_png).decode()
+            content = [{"type": "text", "text": user}, {"type": "image_url", "image_url": {"url": uri}}]
         body = {"model": self.model, "stream": True, "temperature": 0,
-                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}]}
         headers = {"Authorization": f"Bearer {self.api_key}"}
         try:
             async with httpx.AsyncClient(transport=self._transport, timeout=self._timeout) as client:
@@ -68,14 +73,16 @@ class ProviderChain:
     def __init__(self, providers: list[Provider]):
         self.providers = providers
 
-    async def stream(self, system: str, user: str, safe_user: str | None = None) -> AsyncIterator[str]:
+    async def stream(self, system: str, user: str, safe_user: str | None = None,
+                     image_png: bytes | None = None) -> AsyncIterator[str]:
         """safe_user: eğitimde kullanan sağlayıcılara gidecek, ekran durumu içermeyen metin."""
         last: Exception | None = None
         for p in self.providers:
             started = False
             try:
                 u = safe_user if (p.trains_on_data and safe_user is not None) else user
-                async for chunk in p.stream(system, u):
+                extra = {} if image_png is None else {"image_png": image_png}
+                async for chunk in p.stream(system, u, **extra):
                     started = True
                     yield chunk
             except ProviderError as e:
@@ -108,4 +115,22 @@ def build_chain(settings: Settings, env: Mapping[str, str] | None = None) -> Pro
     if settings.ollama_model:
         providers.append(OpenAICompatProvider("ollama", "http://localhost:11434/v1", "ollama",
                                               settings.ollama_model, timeout=30.0))
+    return ProviderChain(providers)
+
+
+# Görüntü destekli modeller (ekran görüntüsü yalnızca eğitimde kullanmayan sağlayıcılara gider).
+# Model adları doğrulanmadı: GROQ_VISION_MODEL / NVIDIA_VISION_MODEL ile değiştir.
+_VISION_SPECS = [
+    ("groq", "groq_key", "https://api.groq.com/openai/v1", "meta-llama/llama-4-scout-17b-16e-instruct"),
+    ("nvidia", "nvidia_key", "https://integrate.api.nvidia.com/v1", "meta/llama-3.2-90b-vision-instruct"),
+]
+
+
+def build_vision_chain(settings: Settings, env: Mapping[str, str] | None = None) -> ProviderChain:
+    e = os.environ if env is None else env
+    providers: list[Provider] = []
+    for name, attr, base, model in _VISION_SPECS:
+        key = getattr(settings, attr)
+        if key:
+            providers.append(OpenAICompatProvider(name, base, key, e.get(f"{name.upper()}_VISION_MODEL", model), False))
     return ProviderChain(providers)

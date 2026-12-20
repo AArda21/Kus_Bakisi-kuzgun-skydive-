@@ -11,7 +11,8 @@ from .executors.chrome import ChromeExecutor
 from .executors.windows import WindowsExecutor
 from .pipeline import Confirm, Pipeline, RunReport
 from .planner import PlanCache, Planner
-from .providers import build_chain
+from .providers import build_chain, build_vision_chain
+from .vision import VisionFallback, default_screenshot
 from .router import route
 from .state import StateWatcher
 
@@ -24,7 +25,9 @@ class KusBakisi:
         self.watcher = StateWatcher(self.chrome.tabs, self.windows.windows)
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "KusBakisi"
         planner = Planner(build_chain(self.settings), PlanCache(base / "plans.json"))
-        self.pipeline = Pipeline(route, planner, Dispatcher(self.chrome, self.windows), self.watcher, on_event)
+        vision = VisionFallback(build_vision_chain(self.settings), enabled=self.settings.vision_enabled)
+        self.pipeline = Pipeline(route, planner, Dispatcher(self.chrome, self.windows), self.watcher, on_event,
+                                 vision=vision, screenshot_fn=default_screenshot)
 
     async def default_confirm(self, reason: str) -> bool:
         return False  # onay verecek bir arayüz yoksa riskli adım çalışmaz

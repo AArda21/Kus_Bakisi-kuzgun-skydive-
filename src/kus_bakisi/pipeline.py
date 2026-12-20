@@ -25,8 +25,10 @@ class RunReport:
 
 
 class Pipeline:
-    def __init__(self, router, planner, dispatcher, watcher, on_event: Callable[[str, str], None] | None = None):
+    def __init__(self, router, planner, dispatcher, watcher, on_event: Callable[[str, str], None] | None = None,
+                 vision=None, screenshot_fn=None):
         self.router, self.planner, self.dispatcher, self.watcher = router, planner, dispatcher, watcher
+        self.vision, self.screenshot_fn = vision, screenshot_fn
         self._on_event = on_event
         self._stop = asyncio.Event()
 
@@ -127,5 +129,13 @@ class Pipeline:
             if failed is None:
                 return "ok"
             failure = failed
+        if self.vision is not None and getattr(self.vision, "enabled", False) and self.screenshot_fn:
+            cmds = await self.vision.suggest(text, await self.screenshot_fn())
+            if cmds:
+                for c in cmds:
+                    outcome = await self._step(c, confirm, steps, notes)
+                    if outcome != "ok":
+                        return "done" if outcome == "done" else outcome
+                return "ok"
         notes.append(f"Adım başarısız: {failure}.")
         return "failed"

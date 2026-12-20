@@ -169,3 +169,35 @@ async def test_events_reported():
     p, _, _ = mk(events=ev)
     await p.handle_text("Google'a git", yes)
     assert ("working", "open https://www.google.com") in ev and ev[-1][0] == "idle"
+
+
+class FakeVision:
+    def __init__(self, enabled=True, cmds=()):
+        self.enabled, self.cmds, self.calls = enabled, list(cmds), 0
+
+    async def suggest(self, task, png):
+        self.calls += 1
+        return self.cmds
+
+
+async def _png():
+    return b"png"
+
+
+async def test_vision_fallback_after_two_failed_plans():
+    planner = FakePlanner([[Command("click", "A")], [Command("click", "B")]])
+    disp = FakeDispatcher(fail={"click"})
+    vision = FakeVision(cmds=[Command("open", "https://ok.com")])
+    p = Pipeline(route, planner, disp, FakeWatcher(), vision=vision, screenshot_fn=_png)
+    r = await p.handle_text("zor bir iş yap lütfen", yes)
+    assert vision.calls == 1 and disp.ran[-1] == Command("open", "https://ok.com") and "Tamam" in r.message
+
+
+async def test_vision_not_used_when_disabled_or_absent():
+    for vision in (None, FakeVision(enabled=False, cmds=[Command("open", "https://ok.com")])):
+        planner = FakePlanner([[Command("click", "A")], [Command("click", "B")]])
+        p = Pipeline(route, planner, FakeDispatcher(fail={"click"}), FakeWatcher(), vision=vision, screenshot_fn=_png)
+        r = await p.handle_text("zor bir iş yap lütfen", yes)
+        assert "başarısız" in r.message.lower()
+        if vision:
+            assert vision.calls == 0
