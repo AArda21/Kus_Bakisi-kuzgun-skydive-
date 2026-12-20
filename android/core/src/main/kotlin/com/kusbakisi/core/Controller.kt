@@ -115,7 +115,7 @@ class Controller(
             if (stopped) { say("Durduruldu."); return }
             if (!step(c)) {
                 // Ekranda tıklanacak şey bulunamadıysa, ekranı gören yapay zekâ bir de kendisi denesin.
-                if (c.verb in setOf("click_text", "click_nth") && agentReady() && Safety.check(c).action == Action.ALLOW) runAgent(text, knownFacts() + agentHistory(past))
+                if (c.verb in setOf("click_text", "click_nth", "open_app") && agentReady() && Safety.check(c).action == Action.ALLOW) runAgent(text, knownFacts() + agentHistory(past))
                 return
             }
         }
@@ -213,7 +213,7 @@ class Controller(
         }
         val r = platform.run(cmd)
         if (r.ok && cmd.verb == "open_app") usage?.let { u -> Usage.clean(cmd.arg)?.let { a -> val n = clock(); u.record(UsageEntry(a, n.hour, n.dayOfWeek.value)) } }
-        if (!r.ok) say(r.detail.ifEmpty { "İşlem yapılamadı." })
+        if (!r.ok) { if (!(cmd.verb == "open_app" && agentReady())) say(r.detail.ifEmpty { "İşlem yapılamadı." }) }   // uygulama bulunamadıysa ajan ekrandan çözer
         else if (r.detail.isNotEmpty()) say(r.detail)
         return r.ok
     }

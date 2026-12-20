@@ -622,3 +622,29 @@ class ClaudeApiTest {
         assertFalse(ChainChat(listOf(none, groq)).trainsOnData)
     }
 }
+
+class Round2Test {
+    private val r = Router()
+    private fun v(s: String) = r.route(s)?.joinToString(";") { it.verb + " " + it.arg }?.trim()
+    @Test fun spotifyOpenThenPlayUsesOnlyQuery() = assertEquals("open_url https://open.spotify.com/search/tarkan", v("spotifyı aç tarkan çal"))
+    @Test fun pronounsAndPositionsNeedTheScreen() {
+        assertNull(v("şunu aç")); assertNull(v("en üstteki videoyu aç")); assertNull(v("sağdaki videoya bas"))
+    }
+    @Test fun volumeWaitTimeMaps() {
+        assertEquals("volume set 0", v("sesi sıfırla")); assertEquals("media mute", v("telefonu sessize al")); assertEquals("wait 10", v("10 saniye bekle"))
+        assertTrue(v("ankara ya yol tarif et")!!.endsWith("destination=ankara"))
+        assertTrue(v("en yakın eczane")!!.contains("query=en+yak"))
+    }
+    @Test fun missingAppFallsBackToAgent() = runBlocking {
+        val said = mutableListOf<String>(); var agentAsked = 0
+        val p = object : Platform {
+            override suspend fun run(cmd: Command) = StepResult(false, "Uygulama bulunamadı")
+            override suspend fun screenTexts() = emptyList<String>(); override suspend fun screen() = listOf(UiItem("Altyazı", "düğme", "sağ-üst", true, false))
+            override suspend fun currentApp() = "youtube"
+        }
+        val model = object : ChatModel { override val trainsOnData = false; override suspend fun complete(system: String, user: String): String? { agentAsked++; return "done tamam" } }
+        val c = Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, { said += it }, agentModel = model)
+        c.handle("altyazıyı aç")
+        assertTrue(agentAsked >= 1); assertFalse(said.any { it.contains("bulunamadı") })
+    }
+}

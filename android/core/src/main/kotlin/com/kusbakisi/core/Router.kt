@@ -89,6 +89,11 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         private val WF_DEL = Regex("^(.{1,40}?)\\s+modunu\\s+sil$", RegexOption.IGNORE_CASE)
         private val NOTE_ADD = Regex("^(?:nota ekle|not al|not ekle|not düş)\\s*[:,]\\s*(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         private val SETTING_TOGGLE = Regex("wifi|wi fi|bluetooth|mobil veri|hotspot|uçak|rahatsız|titreşim|parlak|karanlık|gece modu|nfc|konum|döndür|etmeyi|ayarı|ayarını")
+        private val WAIT_RE = Regex("^(\\d{1,2}) (?:saniye|sn) bekle$")
+        private val MAPS_DIR = Regex("^(.{2,40}?) yol tarif(?: et)?$")
+        private val NEAREST = Regex("^en yakın ([\\p{L} ]{3,30}?)(?: nerede| neresi| bul| göster)?$")
+        private val POSITIONAL = Regex("^(?:en )?(?:sağdaki|soldaki|üstteki|alttaki|ortadaki|üsttekı|yukarıdaki|aşağıdaki|ilk|son)\\b")
+        private val PRONOUNS = setOf("şunu", "bunu", "onu", "şu", "bu", "o")
         private val ALARM2 = Regex("^alarm (?:kur|ayarla|koy) (?:yarın )?(sabah|akşam|öğlen|öğle|gece)?\\s*(?:saat )?(\\d{1,2})(?:[:.](\\d{2}))?$")
         private val CLOCK = Regex("^(?:saat )?(\\d{1,2})[:.](\\d{2})\\s*['’]?\\s*(?:de|da|te|ta)?\\s+(?:bana |beni )?(?:hatırlat|uyar)(?:\\s*[:,]\\s*(.+))?$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         private val TIMER = Regex("^(\\d{1,3})\\s+(saniye|sn|dakika|dk|saat)\\s+sonra\\s+(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
@@ -300,6 +305,13 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
             if (k != null && k in 1..30) return listOf(Command("click_nth", k.toString()))
         }
         MEDIA[n]?.let { return listOf(Command("media", it)) }
+        WAIT_RE.matchEntire(n)?.let { return listOf(Command("wait", it.groupValues[1].toInt().coerceIn(1, 10).toString())) }
+        MAPS_DIR.matchEntire(n)?.let { m ->
+            var d = m.groupValues[1].trim().split(" ").filter { it !in setOf("ya", "ye", "a", "e", "'ya", "'ye") }.joinToString(" ")
+            d = d.replace(Regex("(?<=\\p{L}{4})[''’]?(?:ya|ye)$"), "")
+            if (d.isNotEmpty()) return listOf(Command("open_url", "https://www.google.com/maps/dir/?api=1&destination=" + java.net.URLEncoder.encode(d, "UTF-8")))
+        }
+        NEAREST.matchEntire(n)?.let { return listOf(Command("open_url", "https://www.google.com/maps/search/?api=1&query=" + java.net.URLEncoder.encode("en yakın " + it.groupValues[1], "UTF-8"))) }
         zoneTap(t0 = n)?.let { return listOf(Command("tap_zone", it)) }
         when (n) {
             "sağa kaydır", "sağa kaydır ekranı", "ekranı sağa kaydır", "sağa geç" -> return listOf(Command("scroll", "right"))
@@ -307,6 +319,9 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
             "feneri aç", "el fenerini aç", "fener aç", "flaşı aç", "ışığı aç", "feneri yak" -> return listOf(Command("torch", "on"))
             "feneri kapat", "el fenerini kapat", "fener kapat", "flaşı kapat", "ışığı kapat", "feneri söndür" -> return listOf(Command("torch", "off"))
             "ekranı kilitle", "telefonu kilitle", "kilitle", "ekranı kapat", "kilitle telefonu", "telefonu kapat", "telefonu uyut" -> return listOf(Command("nav", "lock"))
+            "sesi sıfırla", "sesi en aza indir", "sesi sonuna kadar kıs" -> return listOf(Command("volume", "set 0"))
+            "sesi tamamen kapat", "telefonu sessize al", "telefonu sessize çevir" -> return listOf(Command("media", "mute"))
+            "saati göster", "saat kaç şimdi", "saate bak" -> return listOf(Command("say", "Saat %02d:%02d".format(now().hour, now().minute)))
             "şarkıyı değiştir", "şarkı değiştir", "başka şarkı", "başka bir şarkı aç", "bunu geç şarkıyı" -> return listOf(Command("media", "next"))
             "bir önceki videoya dön", "önceki videoya dön", "önceki videoya geç", "bir önceki videoya geç", "bir önceki videoya git", "geri video", "yukarı video" -> return listOf(Command("swipe", "prev 1 2"))
             "beğen", "videoyu beğen", "bunu beğen" -> return listOf(Command("click_text", "beğen"))
@@ -347,6 +362,7 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         if (t.size >= 4 && t.last() in setOf("aç", "tıkla") && t[t.size - 3] == "başlıklı" && t[t.size - 2].startsWith("video")) {
             return listOf(Command("click_text", t.dropLast(3).joinToString(" ")))
         }
+        if (t.size >= 2 && t.last() in setOf("tıkla", "bas", "dokun", "tıklat") && POSITIONAL.containsMatchIn(t.dropLast(1).joinToString(" "))) return null
         if (t.size >= 2 && t.last() in setOf("tıkla", "bas", "dokun", "tıklat")) {
             val name = clickLabel(t.dropLast(1))
             if (name.isNotEmpty()) return listOf(Command("click_text", name))
@@ -376,15 +392,17 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
                 })
             }
         }
+        if (t.last() in setOf("aç", "izle", "oynat") && (t.first() in PRONOUNS || POSITIONAL.containsMatchIn(n))) return null   // "şunu aç", "en üstteki videoyu aç": ekrana bakmak gerekir
         if (t.size >= 2 && t.last() in setOf("aç", "izle", "oynat") && t.any { it.startsWith("video") } || (t.size >= 2 && t.last() == "izle")) {
             val q = t.filter { it !in QFILL }.joinToString(" ")
             if (q.isNotEmpty()) return listOf(Command("yt_search", q))
         }
         if (t.size >= 2 && t.last() == "çal") {
-            val q = t.dropLast(1).joinToString(" ")
+            val body = t.dropLast(1)
+            val q = (body.indexOf("aç").takeIf { it in 0 until body.size - 1 }?.let { body.drop(it + 1) } ?: body).joinToString(" ")
             return listOf(Command("open_url", "https://open.spotify.com/search/" + java.net.URLEncoder.encode(q, "UTF-8")))
         }
-        if (t.size >= 2 && t.last() in OPEN_VERBS) {
+        if (t.size >= 2 && t.last() in OPEN_VERBS && t.first() !in PRONOUNS) {
             var name = t.dropLast(1).joinToString(" ").removeSuffix(" uygulamasını").removeSuffix(" uygulaması").removeSuffix(" uygulamasi")
             name = name.trim()
             name = APP_ALIAS[name] ?: name
