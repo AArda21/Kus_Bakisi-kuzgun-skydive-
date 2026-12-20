@@ -54,6 +54,23 @@ class PrefsNotes(ctx: Context) : NoteStore {
     }
 }
 
+class PrefsUsage(ctx: Context) : com.kusbakisi.core.UsageStore {
+    private val sp = ctx.getSharedPreferences("kus_usage", Context.MODE_PRIVATE)
+    override var enabled: Boolean
+        get() = sp.getBoolean("on", false)
+        set(v) { sp.edit().putBoolean("on", v).apply() }
+    override fun all(): List<com.kusbakisi.core.UsageEntry> {
+        val arr = JSONArray(sp.getString("items", "[]"))
+        return List(arr.length()) { val o = arr.getJSONArray(it); com.kusbakisi.core.UsageEntry(o.getString(0), o.getInt(1), o.getInt(2)) }
+    }
+    override fun record(e: com.kusbakisi.core.UsageEntry) {
+        if (!enabled) return
+        val cur = (all() + e).takeLast(com.kusbakisi.core.MemoryUsage.MAX)
+        sp.edit().putString("items", JSONArray(cur.map { JSONArray(listOf(it.app, it.hour, it.dow)) }).toString()).apply()
+    }
+    override fun clear() { sp.edit().remove("items").apply() }
+}
+
 class MainActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val ui = Handler(Looper.getMainLooper())
@@ -72,6 +89,7 @@ class MainActivity : Activity() {
         super.onCreate(b)
         tts = TextToSpeech(this) { st -> if (st == TextToSpeech.SUCCESS) tts?.language = Locale("tr", "TR") }
         controller = Controller(router, PhonePlatform(applicationContext, router), PrefsNotes(this), scope, ::ask, ::say,
+            usage = PrefsUsage(this),
             planner = com.kusbakisi.core.ChainPlanner(listOf(
                 com.kusbakisi.core.GeminiPlanner({ getSharedPreferences("kus", MODE_PRIVATE).getString("gemini_key", "") ?: "" }),
                 LlmPlanner({ getSharedPreferences("kus", MODE_PRIVATE).getString("groq_key", "") ?: "" }))))

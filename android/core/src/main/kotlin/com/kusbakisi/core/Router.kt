@@ -72,6 +72,11 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         val low = Text.normalize(raw)
         when (low) {
             "notlarımı oku", "notlarımı listele", "notlarımı göster", "notları oku" -> return listOf(Command("note_list"))
+            "öğrenmeyi aç", "alışkanlıklarımı öğren", "beni öğren" -> return listOf(Command("usage_on"))
+            "öğrenmeyi kapat", "öğrenmeyi durdur" -> return listOf(Command("usage_off"))
+            "öğrendiklerini göster", "öğrendiklerini söyle", "neler öğrendin", "alışkanlıklarımı göster" -> return listOf(Command("usage_show"))
+            "öğrendiklerimi sil", "öğrendiklerini sil", "öğrenilenleri sil", "alışkanlıklarımı sil" -> return listOf(Command("usage_clear"))
+            "ne açayım", "bana öneri ver", "şimdi ne yapayım", "öneri ver" -> return listOf(Command("usage_suggest"))
             "zamanlayıcıları iptal et", "hatırlatıcıları iptal et", "zamanlayıcıyı iptal et" -> return listOf(Command("timers_cancel"))
             "saat kaç", "saat kaç oldu", "şu an saat kaç" -> return listOf(Command("say", "Saat %02d:%02d".format(now().hour, now().minute)))
             "bugün günlerden ne", "bugünün tarihi ne", "bugün ayın kaçı", "tarih ne" -> {

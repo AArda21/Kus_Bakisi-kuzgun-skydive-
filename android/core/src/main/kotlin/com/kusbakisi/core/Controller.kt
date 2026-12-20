@@ -35,6 +35,8 @@ class Controller(
     private val sleep: suspend (Long) -> Unit = { delay(it) },
     private val planner: Planner? = null,
     private val speak: (String) -> Unit = {},
+    private val usage: UsageStore? = null,
+    private val clock: () -> java.time.LocalDateTime = { java.time.LocalDateTime.now() },
 ) {
     private val timers = mutableListOf<Job>()
     @Volatile private var stopped = false
@@ -80,8 +82,14 @@ class Controller(
             "note_list" -> { say(notes.all().takeLast(10).joinToString(" | ").ifEmpty { "Kayıtlı not yok." }); return true }
             "timers_cancel" -> { timers.forEach { it.cancel() }; timers.clear(); say("Zamanlayıcılar iptal edildi."); return true }
             "later" -> return schedule(cmd)
+            "usage_on" -> { usage?.enabled = true; say(if (usage == null) "Öğrenme bu sürümde yok." else "Öğrenme açık: yalnızca hangi uygulamayı hangi saatte açtığını bu telefonda saklarım. Ekran, mesaj, kişi, konum saklanmaz."); return true }
+            "usage_off" -> { usage?.enabled = false; say("Öğrenme kapatıldı. Kayıtlar duruyor; silmek için \"öğrendiklerimi sil\" de."); return true }
+            "usage_show" -> { say(if (usage == null) "Öğrenme bu sürümde yok." else (if (usage.enabled) "Öğrenme açık. " else "Öğrenme kapalı. ") + Usage.summary(usage.all())); return true }
+            "usage_clear" -> { usage?.clear(); say("Öğrenilenlerin hepsi silindi."); return true }
+            "usage_suggest" -> { val s = usage?.takeIf { it.enabled }?.let { Usage.suggest(it.all(), clock()) }; say(if (s != null) "Bu saatlerde genelde $s açıyorsun. \"$s aç\" diyebilirsin." else "Henüz yeterli alışkanlık verisi yok."); return true }
         }
         val r = platform.run(cmd)
+        if (r.ok && cmd.verb == "open_app") usage?.let { u -> Usage.clean(cmd.arg)?.let { a -> val n = clock(); u.record(UsageEntry(a, n.hour, n.dayOfWeek.value)) } }
         if (!r.ok) say(r.detail.ifEmpty { "İşlem yapılamadı." })
         else if (r.detail.isNotEmpty()) say(r.detail)
         return r.ok

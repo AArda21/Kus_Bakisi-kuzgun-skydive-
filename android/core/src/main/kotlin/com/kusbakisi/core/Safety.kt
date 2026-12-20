@@ -74,7 +74,7 @@ object Safety {
             }
             "notify" -> if (a.isEmpty() || a.length > 120 || secretReason(a).isNotEmpty()) deny("hatırlatma metni geçersiz") else allow()
             "note_add" -> if (a.isEmpty() || a.length > 300 || secretReason(a).isNotEmpty()) deny("not geçersiz ya da hassas") else allow()
-            "note_list", "say", "timers_cancel", "stop" -> allow()
+            "note_list", "say", "timers_cancel", "stop", "usage_on", "usage_off", "usage_show", "usage_clear", "usage_suggest" -> allow()
             else -> deny("desteklenmeyen komut: ${cmd.verb}")
         }
     }

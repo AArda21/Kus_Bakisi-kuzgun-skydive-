@@ -254,4 +254,28 @@ class PlannerTest {
         val chain = ChainPlanner(listOf(GeminiPlanner({ "" }, h), LlmPlanner({ "G" }, FakeHttp(resp("media pause")))))
         assertEquals(listOf(Command("media", "pause")), chain.plan("dur şunu"))
     }
+
+    @Test fun usageLearningIsOptInLocalAndErasable() = runBlocking {
+        val p = ControllerTest.FakePlatform(); val said = mutableListOf<String>()
+        val u = MemoryUsage()
+        var now = java.time.LocalDateTime.of(2026, 12, 20, 20, 5)
+        val c = Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, { said += it }, usage = u, clock = { now })
+        c.handle("youtube'u aç")
+        assertTrue(u.all().isEmpty())                      // varsayılan kapalı: kayıt yok
+        c.handle("öğrenmeyi aç")
+        repeat(3) { c.handle("youtube'u aç") }
+        assertEquals(3, u.all().size)
+        assertEquals("youtube", u.all()[0].app); assertEquals(20, u.all()[0].hour)
+        c.handle("ne açayım"); assertTrue(said.last().contains("youtube"))
+        now = now.withHour(5); c.handle("ne açayım"); assertTrue(said.last().contains("yeterli"))
+        c.handle("öğrendiklerini göster"); assertTrue(said.last().contains("youtube (3)"))
+        c.handle("öğrenmeyi kapat"); c.handle("youtube'u aç"); assertEquals(3, u.all().size)
+        c.handle("öğrendiklerimi sil"); assertTrue(u.all().isEmpty())
+    }
+
+    @Test fun usageNeverStoresSecretLookingNames() {
+        val u = MemoryUsage().also { it.enabled = true }
+        assertNull(Usage.clean("a".repeat(41)))
+        assertNull(Usage.clean(""))
+    }
 }
