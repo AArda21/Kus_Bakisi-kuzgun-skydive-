@@ -26,3 +26,12 @@ Parola/kart/kimlik yazma‑okuma; sessiz para/mesaj/silme; arama ve SMS; ekran i
 
 ## Ürün adı ve ruhu
 Kuş Bakışı = telefonun üstünden bakıp kullanıcının yerine işleri yapan, hızlı, ücretsiz, Türkçe konuşan, kullanıcıya hesap veren ajan. Kuzgun AI sesli asistanına ileride bağlanabilecek şekilde çekirdek (`core`) Android'den bağımsız kalmalı.
+
+## Kullanıcının açık örnekleri (20 Aralık, birebir karşılanmalı)
+- "Anlayamadım" DEMESİN: cümleyi bütün olarak alıp niyeti çıkarsın ve direkt işe başlasın (kalıp → yapay zekâ → anahtar sözcük tahmini sırasıyla; ancak hiçbir ipucu yoksa kısa bir soru).
+- "Ekranı sağa kaydır / sola kaydır": ekranda bir şey olmasa bile parmak hareketini yapsın.
+- "TikTok'a git, TikTok'tan teker teker ben dur diyene kadar video kaydır" → TikTok'u aç, sürekli kaydır, "dur" deyince dursun.
+- "YouTube'a gir, YouTube Shorts'tan bir video aç" → Shorts'u aç. "Shorts'ta dur diyene kadar kaydır" → sürekli kaydır; ideali video BİTİNCE kaydırmak (bitişi algılayabiliyorsan), değilse ayarlanabilir aralık.
+- "Shorts'a gir, ben kaydır dedikçe kaydır" → eller serbest sürekli dinleme; her "kaydır" bir sonraki videoya geçirsin; uygulama kendi sesini komut sanmasın.
+- Telefon üzerinde "her türlü müdahale": hangi uygulama açıksa ekranı okuyup istediğini yapsın (güvenlik kuralları aynen geçerli).
+Claude bunların ilk sürümünü `android-claude` dalında v0.7 olarak yaptı (router + ajan döngüsü + eller serbest); sen kendi yaklaşımını geliştir, karşılaştırılacak.
