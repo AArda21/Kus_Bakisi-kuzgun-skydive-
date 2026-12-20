@@ -95,6 +95,22 @@ def _literal(raw: str) -> Command | None:
     return None
 
 
+def only_dictated_reads(text: str) -> bool:
+    """Her okuma fiili açık bir dikte komutunun metni içinde mi?"""
+    for raw in _parts(text):
+        if not is_read_only(raw):
+            continue
+        if _literal(raw) is None:
+            return False
+        if re.match(r"(?:yaz|panoya kopyala)\s+", raw, re.I):
+            continue
+        # Sondaki "yaz" okuma talebini geçersiz kılmaz. Metnin tamamı tırnaklı olmalı.
+        m = _TOKENS.match(raw)
+        if not m or m.lastgroup != "quote" or normalize(raw[m.end():]) not in {"yaz", "panoya kopyala"}:
+            return False
+    return True
+
+
 def _desktop(raw: str) -> Command | None:
     s = " ".join(tr_lower(raw).split())
     for pattern, verb in [

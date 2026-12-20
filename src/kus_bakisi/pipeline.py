@@ -8,7 +8,7 @@ from typing import Awaitable, Callable, Literal
 from .commands import Command, format_command
 from .executors import StepResult
 from .providers import AllProvidersFailed, ProviderError
-from .router import is_noise, is_read_only, is_stop_word
+from .router import is_noise, is_read_only, is_stop_word, only_dictated_reads
 from .safety import Decision, check, secret_reason
 from .textnorm import normalize
 from .vision import ScreenCapture
@@ -178,7 +178,7 @@ class Pipeline:
         cmds = self.router(text)
         if self._read_only and not force_read_only:
             # Açıkça dikte edilen metin içindeki "oku" vb. yeni bir istek değildir.
-            if cmds and cmds[-1].verb in {"notepad_write", "type_native", "clipboard_set"} and all(
+            if cmds and only_dictated_reads(text) and cmds[-1].verb in {"notepad_write", "type_native", "clipboard_set"} and all(
                     c.verb in {"launch", "type_native", "notepad_write", "clipboard_set"} for c in cmds):
                 self._read_only = False
             else:

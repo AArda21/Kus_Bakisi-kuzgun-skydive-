@@ -563,3 +563,24 @@ async def test_ascii_voice_command_requires_confirmation(phrase):
     p, _, d = mk()
     assert (await p.handle_text(phrase, no)).status == "declined"
     assert not d.ran
+
+
+@pytest.mark.parametrize("phrase", ["Şu sayfayı özetle ve cevabını yaz", "Önce oku sonra yaz",
+                                     "Başlığı bul ve panoya kopyala", "Sayfayı özetle ve 'cevap' yaz"])
+async def test_read_only_intent_survives_trailing_dictation_verb(phrase):
+    p, _, d = mk(FakePlanner([[Command("answer", "Kısa yanıt")]]))
+    r = await p.handle_text(phrase, yes)
+    assert not d.ran and r.message == "Kısa yanıt"
+
+
+@pytest.mark.parametrize("phrase", ["yaz ‘oku’", "‘oku’ yaz", "yaz oku", 'yaz "oku"', "'oku' yaz"])
+async def test_quoted_or_explicit_dictation_of_read_verbs(phrase):
+    p, _, d = mk()
+    await p.handle_text(phrase, yes)
+    assert d.ran == [Command("type_native", "oku")]
+
+
+async def test_read_only_cannot_be_cancelled_by_literal_elsewhere():
+    p, _, d = mk(FakePlanner([[Command("answer", "Özet")]]))
+    r = await p.handle_text("Şu sayfayı özetle ve yaz, yaz ‘oku’", yes)
+    assert not d.ran and r.message == "Özet"
