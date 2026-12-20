@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+from dataclasses import dataclass
 
 from .commands import Command, parse_line
 from .providers import ProviderChain
@@ -12,12 +13,47 @@ VISION_PROMPT = """Ekran görüntüsüne bakarak kullanıcının isteği için y
 Ödeme ve gönderme sonucundan emin değilsen yeniden deneme. Komutlar: click_name <ad>, open <url>, click <görünen metin>, click_nth <n>, type <metin>, key <kısayol>, scroll up|down, click_at <x> <y> (ekran pikseli, görüntünün sol üstü 0 0), type_native <metin>, wait <sn>, done. Açıklama yazma. Parola veya kart bilgisi yazma."""
 
 
-async def default_screenshot() -> bytes:
-    def grab() -> bytes:
-        import pyautogui
+@dataclass(frozen=True)
+class ScreenCapture:
+    png: bytes
+    left: int
+    top: int
+    width: int
+    height: int
+
+    def desktop(self, cmd: Command) -> Command | None:
+        """Görüntü piksellerini sanal masaüstüne yalnızca bir kere dönüştür."""
+        if cmd.verb not in {"click_at", "right_click_at", "double_click_at", "mouse_move", "drag"}:
+            return cmd
+        if cmd.arg == "here":
+            return cmd
+        try:
+            coords = list(map(int, cmd.arg.split()))
+        except ValueError:
+            return None
+        if len(coords) != (4 if cmd.verb == "drag" else 2):
+            return None
+        for i in range(0, len(coords), 2):
+            if not (0 <= coords[i] < self.width and 0 <= coords[i+1] < self.height):
+                return None
+            coords[i] += self.left
+            coords[i+1] += self.top
+        return Command(cmd.verb, " ".join(map(str, coords)))
+
+
+async def default_screenshot() -> ScreenCapture:
+    def grab():
+        from PIL import ImageGrab
+        from .executors.desktop import monitors
+        screens = monitors()
+        left, top = min(r[0] for r in screens), min(r[1] for r in screens)
+        width, height = max(r[2] for r in screens) - left, max(r[3] for r in screens) - top
+        image = ImageGrab.grab(all_screens=True)
+        if image.size != (width, height) or screens != monitors():
+            raise OSError("ekran düzeni değişti")
         buf = io.BytesIO()
-        pyautogui.screenshot().save(buf, format="PNG")
-        return buf.getvalue()
+        image.save(buf, format="PNG")
+        return ScreenCapture(buf.getvalue(), left, top, width, height)
     return await asyncio.to_thread(grab)
 
 

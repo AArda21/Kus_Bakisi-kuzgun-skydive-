@@ -6,18 +6,18 @@ test edilemeyen kısımdır (bkz. README'deki elle doğrulama adımları).
 from __future__ import annotations
 
 import asyncio
+import threading
+import time
 from dataclasses import dataclass
 from typing import Protocol
 
 from ..commands import Command
 from ..safety import Decision, check, is_risky_name, secret_reason
-from . import NATIVE_VERBS, StepResult
+from . import StepResult
+from .desktop import (FailSafeAbort, cancel_flag, change_window, checkpoint, in_corner,
+                      init_dpi, monitors, physical_pixels)
 
 COORD_VERBS = frozenset({"mouse_move", "click_at", "double_click_at", "right_click_at"})
-
-
-class FailSafeAbort(Exception):
-    """Fare ekran köşesine götürüldü: her şeyi durdur."""
 
 
 @dataclass(frozen=True)
@@ -28,6 +28,7 @@ class ElementInfo:
 
 
 class Backend(Protocol):
+    def window(self, handle: int, op: str, *args: int) -> None: ...
     def window_info(self) -> tuple[int, str, str]: ...
     def clipboard_info(self) -> tuple[int, str]: ...
     def clipboard_read(self) -> str: ...
@@ -72,6 +73,7 @@ class NativeExecutor:
     def __init__(self, backend: Backend):
         self.b = backend
         self._approved_clipboard = None
+        self._window = None
 
     def _clipboard(self, cmd: Command) -> tuple[Decision, str]:
         window = self.b.window_info()
@@ -98,8 +100,7 @@ class NativeExecutor:
         return [(0, 0, *self.b.screen_size())]
 
     def at_corner(self) -> bool:
-        x, y = self.b.position()
-        return any(x in (l, r - 1) and y in (t, b - 1) for l, t, r, b in self.monitors())
+        return in_corner(self.b.position(), self.monitors())
 
     def _point(self, arg: str) -> tuple[int, int] | None:
         """'here' ya da 'x y'; ekran dışı/bozuk ise None."""
@@ -112,21 +113,33 @@ class NativeExecutor:
             x, y = int(parts[0]), int(parts[1])
         except ValueError:
             return None
-        w, h = self.b.screen_size()
-        return (x, y) if 0 <= x < w and 0 <= y < h else None
+        return (x, y) if any(l <= x < r and t <= y < b for l, t, r, b in self.monitors()) else None
 
     def _go(self, x: int, y: int) -> None:
         px, py = self.b.position()
+        checkpoint()
         self.b.move(x, y, move_duration(((x - px) ** 2 + (y - py) ** 2) ** 0.5))
 
     def _run_sync(self, cmd: Command) -> StepResult:
+        checkpoint()
         v, arg = cmd.verb, cmd.arg
+        if v in {"window_move", "window_resize", "window_close"}:
+            win = self.b.window_info()
+            target, self._window = self._window, None
+            if not win[0] or (target and target[0] == cmd and target[1] != win):
+                return StepResult(False, "pencere değişti")
+            if v == "window_move" and self._point(arg) is None:
+                return StepResult(False, "konum ekran dışında")
+            checkpoint()
+            self.b.window(win[0], v, *map(int, arg.split()))
+            return StepResult(True)
         if v in COORD_VERBS:
             pt = self._point(arg)
             if pt is None:
                 return StepResult(False, f"geçersiz ya da ekran dışı koordinat: {arg}")
             if arg.strip() != "here":
                 self._go(*pt)
+            checkpoint()
             if v == "click_at":
                 self.b.click("left", 1)
             elif v == "double_click_at":
@@ -142,6 +155,7 @@ class NativeExecutor:
             if p1 is None or p2 is None:
                 return StepResult(False, f"ekran dışı koordinat: {arg}")
             self._go(*p1)
+            checkpoint()
             self.b.drag(*p1, *p2, move_duration(((p2[0] - p1[0]) ** 2 + (p2[1] - p1[1]) ** 2) ** 0.5) + 0.1)
             return StepResult(True)
         if v == "wheel":
@@ -156,6 +170,7 @@ class NativeExecutor:
             approved, self._approved_clipboard = self._approved_clipboard, None
             if current.action == "deny" or (approved and approved[0] == cmd and approved[1] != current):
                 return StepResult(False, "pano veya hedef güvenli değil")
+            checkpoint()
             if v == "clipboard_set":
                 self.b.clipboard_set(text)
             else:
@@ -171,6 +186,7 @@ class NativeExecutor:
             if pt is None:
                 return StepResult(False, f"'{arg}' bulunamadı")
             self._go(*pt)
+            checkpoint()
             self.b.click("left", 1)
             return StepResult(True)
         if v == "focus_window":
@@ -202,7 +218,14 @@ class NativeExecutor:
                     return StepResult(True)
                 finally:
                     self.b.key_up(key)
-            return await asyncio.to_thread(self._run_sync, cmd)
+            # İptal edilmiş bir to_thread çağrısı arka planda sürebilir.
+            flag = threading.Event()
+            token = cancel_flag.set(flag)
+            try:
+                return await asyncio.to_thread(self._run_sync, cmd)
+            finally:
+                flag.set()
+                cancel_flag.reset(token)
         except FailSafeAbort:
             return StepResult(False, "acil durdurma (fare köşeye gitti)", abort=True)
         except Exception as e:  # noqa: BLE001 - pyautogui.FailSafeException vb.
@@ -214,6 +237,10 @@ class NativeExecutor:
         """Çalıştırmadan önce gerçek ekran durumuna bakan ek güvenlik kontrolü."""
         v = cmd.verb
         try:
+            if v in {"window_move", "window_resize", "window_close"}:
+                win = await asyncio.to_thread(self.b.window_info)
+                self._window = cmd, win
+                return Decision("allow", target=win)
             if v in {"clipboard_set", "clipboard_paste"}:
                 decision, _ = await asyncio.to_thread(self._clipboard, cmd)
                 self._approved_clipboard = cmd, decision
@@ -253,15 +280,14 @@ class WindowsBackend:
     """pyautogui + pywinauto(UIA) + ctypes SendInput. Yalnızca Windows; sahte nesneyle test edilemez."""
 
     def __init__(self):
-        import ctypes
+        init_dpi()
         import pyautogui
-        try:
-            ctypes.windll.shcore.SetProcessDpiAwareness(2)  # ekran görüntüsü ve fare aynı piksel uzayında olsun
-        except Exception:  # noqa: BLE001
-            pass
         pyautogui.FAILSAFE = True
         pyautogui.PAUSE = 0.02
         self.pg = pyautogui
+
+    monitors = staticmethod(monitors)
+    window = staticmethod(change_window)
 
     @staticmethod
     def _window_info(hwnd):
@@ -305,21 +331,42 @@ class WindowsBackend:
         return (int(s.width), int(s.height))
 
     def position(self):
-        p = self.pg.position()
-        return (int(p.x), int(p.y))
+        import win32api
+        physical_pixels()
+        return win32api.GetCursorPos()
+
+    def guard(self):
+        checkpoint()
+        if in_corner(self.position(), self.monitors()):
+            raise FailSafeAbort()
 
     def move(self, x, y, duration):
-        self.pg.moveTo(x, y, duration=duration)
+        import ctypes
+        px, py = self.position()
+        count = max(1, round(duration * 60))
+        for i in range(1, count + 1):
+            self.guard()
+            if not ctypes.windll.user32.SetCursorPos(round(px+(x-px)*i/count), round(py+(y-py)*i/count)):
+                raise OSError("imleç taşınamadı")
+            time.sleep(duration / count)
 
     def click(self, button, clicks):
+        self.guard()
         self.pg.click(button=button, clicks=clicks)
 
     def drag(self, x1, y1, x2, y2, duration):
-        self.pg.moveTo(x1, y1)
-        self.pg.dragTo(x2, y2, duration=duration, button="left")
+        import win32api
+        import win32con
+        self.guard()
+        win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+        try:
+            self.move(x2, y2, duration)
+        finally:
+            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
 
     def wheel(self, clicks):
-        self.pg.scroll(clicks * 120)
+        self.guard()
+        self.pg.scroll(clicks)
 
     def write(self, text):
         import ctypes
@@ -337,11 +384,13 @@ class WindowsBackend:
 
         UNICODE, KEYUP = 0x0004, 0x0002
         for ch in text:
+            self.guard()
             for unit in (ch.encode("utf-16-le")[i:i + 2] for i in range(0, len(ch.encode("utf-16-le")), 2)):
                 code = int.from_bytes(unit, "little")
                 for flags in (UNICODE, UNICODE | KEYUP):
                     inp = INPUT(type=1, ki=KEYBDINPUT(0, code, flags, 0, None))
-                    ctypes.windll.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+                    if ctypes.windll.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT)) != 1:
+                        raise OSError("tuş gönderilemedi")
 
     def _el(self, e) -> ElementInfo:
         return ElementInfo(str(e.CurrentName or ""), bool(e.CurrentIsPassword), str(e.CurrentControlType))

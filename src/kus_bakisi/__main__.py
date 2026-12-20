@@ -9,6 +9,7 @@ from .api import KusBakisi
 from .audio import listen
 from .config import load_dotenv, load_settings
 from .confirm import VoiceConfirm
+from .executors.desktop import init_dpi
 from .router import is_stop_word
 from .strip import StatusStrip
 
@@ -16,6 +17,7 @@ from .strip import StatusStrip
 def main() -> None:
     load_dotenv(Path(".env"))
     settings = load_settings()
+    init_dpi()
     strip = StatusStrip()
     voice = VoiceConfirm()
 

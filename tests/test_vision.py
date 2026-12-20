@@ -52,3 +52,12 @@ def test_vision_chain_excludes_gemini_and_text_only_providers():
     assert build_vision_chain(Settings(gemini_key="g", cerebras_key="c"), env={}).providers == []
     chain = build_vision_chain(Settings(groq_key="k", gemini_key="g"), env={"GROQ_VISION_MODEL": "my-vision"})
     assert [p.name for p in chain.providers] == ["groq"] and chain.providers[0].model == "my-vision"
+
+
+def test_virtual_screen_uses_physical_origin_without_rescaling():
+    from kus_bakisi.vision import ScreenCapture
+    shot = ScreenCapture(b"PNG", -1920, -320, 4480, 1760)
+    assert shot.desktop(Command("click_at", "10 400")) == Command("click_at", "-1910 80")
+    assert shot.desktop(Command("drag", "100 100 2000 400")) == Command("drag", "-1820 -220 80 80")
+    assert shot.desktop(Command("scroll", "up")) == Command("scroll", "up")
+    assert shot.desktop(Command("click_at", "4480 100")) is None

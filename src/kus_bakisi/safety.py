@@ -24,8 +24,8 @@ _SECRET_WORDS = ("parola", "şifre", "sifre", "password")
 _CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
 _TCKN = re.compile(r"(?<!\d)[1-9]\d{10}(?!\d)")
 _COORD_VERBS = ("mouse_move", "click_at", "double_click_at", "right_click_at")
-_COORD = re.compile(r"^(here|\d{1,5} \d{1,5})$")
-_DRAG = re.compile(r"^\d{1,5} \d{1,5} \d{1,5} \d{1,5}$")
+_COORD = re.compile(r"^(here|-?\d{1,5} -?\d{1,5})$")
+_DRAG = re.compile(r"^(?:-?\d{1,5} ){3}-?\d{1,5}$")
 _WHEEL = re.compile(r"^(up|down)( \d{1,2})?$")
 _SCHEME = re.compile(r"^([a-z][a-z0-9+.-]*):", re.I)
 
@@ -58,6 +58,14 @@ def check(cmd: Command) -> Decision:
             return Decision("deny", "yalnızca http/https adresleri açılır")
         if low.endswith(_DOWNLOAD_EXT):
             return Decision("confirm", "dosya indirme")
+    elif cmd.verb == "window_close":
+        return Decision("confirm", "ön plandaki pencere kapatılacak")
+    elif cmd.verb == "window_move":
+        if arg == "here" or not _COORD.fullmatch(arg):
+            return Decision("deny", "geçersiz konum")
+    elif cmd.verb == "window_resize":
+        if not re.fullmatch(r"[1-9]\d{0,4} [1-9]\d{0,4}", arg) or max(map(int, arg.split())) > 32767:
+            return Decision("deny", "geçersiz pencere boyutu")
     elif cmd.verb == "hold":
         if not re.fullmatch(r"(shift|ctrl|alt|up|down|left|right) (?:[1-5]|[0-4]\.\d{1,2})", arg) or float(arg.split()[1]) <= 0:
             return Decision("deny", "desteklenmeyen tuş veya süre (en çok 5 sn)")

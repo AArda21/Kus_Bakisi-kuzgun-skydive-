@@ -11,6 +11,7 @@ from .providers import AllProvidersFailed, ProviderError
 from .router import is_noise, is_stop_word
 from .safety import check, secret_reason
 from .textnorm import normalize
+from .vision import ScreenCapture
 
 Confirm = Callable[[str], Awaitable[bool]]
 NO_MODEL_MSG = "Model şu an yok, yalnızca basit komutlar çalışır"
@@ -216,7 +217,8 @@ class Pipeline:
                 notes.append(f"Adım sınırına ({MAX_STEPS}) ulaşıldı.")
                 return "limit"
             try:
-                png = await self.screenshot_fn()
+                capture = await self.screenshot_fn()
+                png = capture.png if isinstance(capture, ScreenCapture) else capture
             except Exception:
                 png = None
             if self._stop.is_set():
@@ -240,6 +242,8 @@ class Pipeline:
             if self._stop.is_set():
                 return "stopped"
             cmd = next((c for c in cmds if c.verb != "look"), None)
+            if cmd and isinstance(capture, ScreenCapture):
+                cmd = capture.desktop(cmd)
             if cmd is None:
                 feedback = "Model adım önermedi" if png else "Görüntü alınamadı"
             elif cmd.verb == "done":

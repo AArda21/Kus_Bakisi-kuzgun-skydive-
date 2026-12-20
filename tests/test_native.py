@@ -372,3 +372,73 @@ async def test_no_writes_to_unverified_or_password_fields(field):
     for cmd in [Command("type_native", "test"), Command("clipboard_paste")]:
         assert not (await ex.run(cmd)).ok
     assert not b.calls
+
+
+class Desktop(Clipboard):
+    def monitors(self):
+        return [(-800, 0, 0, 600), (0, 0, 1920, 1080)]
+
+    def window(self, handle, op, *args):
+        self.calls.append((handle, op, *args))
+
+
+async def test_negative_monitor_and_gap():
+    b = Desktop()
+    ex = NativeExecutor(b)
+    for cmd in [Command("mouse_move", "-400 100"), Command("drag", "-700 100 25 25")]:
+        assert check(cmd).action == "allow" and (await ex.run(cmd)).ok
+    assert not (await ex.run(Command("mouse_move", "-1 800"))).ok
+    b.pos = (-800, 599)
+    assert (await ex.run(Command("mouse_move", "50 50"))).abort
+
+
+@pytest.mark.parametrize("line", ["window_resize 0 0", "window_resize -1 50", "window_move 1",
+                                  "window_move here", "window_resize 400000 20"])
+def test_window_command_validation(line):
+    verb, arg = line.split(" ", 1)
+    assert check(Command(verb, arg)).action == "deny"
+
+
+async def test_window_actions_and_close_target_change():
+    b = Desktop()
+    ex = NativeExecutor(b)
+    d = Dispatcher(Rec(), Rec(), native=ex)
+    for line in ("window_move -700 40", "window_resize 620 440"):
+        cmd = parse_line(line)
+        assert (await d.run(cmd)).ok
+    assert not (await d.run(Command("window_move", "-500 620"))).ok
+    assert check(Command("window_close")).action == "confirm"
+    p = Pipeline(lambda _: [parse_line("window_close")], None, d, FW())
+
+    async def change(reason):
+        b.title = "İkinci pencere"
+        return True
+
+    await p.handle_text("pencereyi kapat", change)
+    assert b.calls == [(1, "window_move", -700, 40), (1, "window_resize", 620, 440)]
+    await p.handle_text("pencereyi kapat", yes)
+    assert b.calls[-1] == (1, "window_close")
+
+
+async def test_cancel_native_worker_before_click():
+    import asyncio
+    import threading
+    b = Desktop()
+    ready, release, done = threading.Event(), threading.Event(), threading.Event()
+
+    def delayed_move(*args):
+        ready.set()
+        release.wait(1)
+        done.set()
+
+    b.move = delayed_move
+    ex = NativeExecutor(b)
+    task = asyncio.create_task(ex.run(Command("click_at", "20 30")))
+    await asyncio.to_thread(ready.wait, .25)
+    task.cancel()
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.to_thread(done.wait, .25)
+    await asyncio.sleep(.01)
+    assert not b.calls
