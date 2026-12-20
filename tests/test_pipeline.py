@@ -556,3 +556,10 @@ async def test_unknown_confirm_error_does_not_send_or_leak_exception():
 
     result = await p.handle_text("Gönder düğmesine bas", broken)
     assert result.status == "declined" and not d.ran and "gizli" not in result.message
+
+
+@pytest.mark.parametrize("phrase", ["SIL düğmesine bas", "INDIR düğmesine bas"])
+async def test_ascii_voice_command_requires_confirmation(phrase):
+    p, _, d = mk()
+    assert (await p.handle_text(phrase, no)).status == "declined"
+    assert not d.ran

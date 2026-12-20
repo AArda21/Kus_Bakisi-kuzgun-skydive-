@@ -7,6 +7,7 @@ import sys
 from typing import Awaitable, Callable
 
 from ..commands import Command
+from ..safety import check
 from . import StepResult
 
 APP_TABLE = {"calc": "calc.exe", "notepad": "notepad.exe", "explorer": "explorer.exe", "chrome": "chrome",
@@ -37,6 +38,9 @@ class WindowsExecutor:
                 await asyncio.to_thread(self._launcher, exe)
                 return StepResult(True)
             if cmd.verb == "key":
+                decision = check(cmd)
+                if decision.action == "deny":
+                    return StepResult(False, decision.reason, retryable=False)
                 parts = tuple(p.strip().lower() for p in cmd.arg.split("+") if p.strip())
                 if not parts:
                     return StepResult(False, "boş kısayol")

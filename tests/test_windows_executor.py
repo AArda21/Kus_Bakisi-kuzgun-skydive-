@@ -50,3 +50,8 @@ async def test_unknown_verb():
 async def test_windows_list_empty_off_windows():
     r, ex = mk()
     assert await ex.windows() == []
+
+
+async def test_raw_key_data_is_rejected_before_backend():
+    r, ex = mk()
+    assert not (await ex.run(Command("key", "8"))).ok and not r.hot

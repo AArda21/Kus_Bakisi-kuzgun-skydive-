@@ -104,3 +104,29 @@ def test_shortcuts_cannot_submit_or_change_data_without_consent(shortcut):
 @pytest.mark.parametrize("text", ["İNDİR", "PAY", "Download", "SEND", "SİPARİŞİ ONAYLA", "Satın Al"])
 def test_risky_labels_are_case_insensitive(text):
     assert act("click", text) == "confirm"
+
+
+@pytest.mark.parametrize("label", ["SIL", "INDIR", "ODEME", "GONDER", "SATIN AL", "SİPARİŞ", "SIL düğmesine bas"])
+def test_ascii_and_turkish_risk_labels_share_policy(label):
+    from kus_bakisi.safety import is_risky_name
+    assert is_risky_name(label)
+    for verb in ("click", "click_name"):
+        assert act(verb, label) == "confirm"
+
+
+@pytest.mark.parametrize("value", ["SIFREM örnek yaz", "ŞIFRE abc", "Kartım: 4111,1111,1111,1111",
+                                    "123,456,789,01", "4111\u200b1111\u200b1111\u200b1111"])
+def test_folding_only_for_sensitive_data_checks(value):
+    assert act("type_native", value) == act("clipboard_set", value) == "deny"
+
+
+@pytest.mark.parametrize("url", ["https://example.org/?q=12345678901", "https://example.org/?q=SIFRE%20ornek",
+                                  "https://example.org/?q=4111%2C1111%2C1111%2C1111",
+                                  "https://user:example@example.org/"])
+def test_sensitive_navigation_denied(url):
+    assert act("open", url) == "deny"
+
+
+@pytest.mark.parametrize("key", ["3", "x", "abc", "shift+7", "a+b+c", "num1", "ctrl+1+2"])
+def test_key_is_not_a_text_channel(key):
+    assert act("key", key) == "deny"

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import re
+import unicodedata
+from urllib.parse import unquote_plus, urlsplit
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -17,11 +19,15 @@ class Decision:
     target: object = field(default=None, repr=False)  # yalnızca yerel eşitlik denetimi için
 
 
-_RISKY_STEMS = ("satın", "öde", "gönder", "sil", "ayar", "indir", "sipariş", "kaldır", "çöp", "dönüşüm", "recycle", "send", "delete", "buy", "pay", "download", "purchase", "remove", "settings")
+_FOLD = str.maketrans("ıöüğşç", "iougsc")
+_RISKY_STEMS = ("satin", "ode", "gonder", "sil", "ayar", "indir", "siparis", "kaldir", "cop", "donusum", "recycle", "send", "delete", "buy", "pay", "download", "purchase", "remove", "settings")
 _DOWNLOAD_EXT = (".exe", ".msi", ".zip", ".rar", ".7z", ".dmg", ".bat", ".apk")
 _DANGEROUS_KEYS = {"ctrl+shift+delete", "ctrl+shift+del", "alt+f4", "win+r", "win+x", "ctrl+alt+delete", "enter", "return", "ctrl+enter", "delete", "del", "shift+delete", "win+i"}
 _DENIED_APPS = {"cmd", "powershell", "pwsh", "regedit", "wt", "terminal", "conhost"}
-_SECRET_WORDS = ("parola", "şifre", "sifre", "password")
+_MODIFIERS = {"ctrl", "shift", "alt", "win"}
+_NAMED_KEYS = {"home", "end", "tab", "esc", "escape", "left", "right", "up", "down", "pageup",
+               "pagedown", "pgup", "pgdn", "enter", "return", "space", "del", "delete", "backspace"}
+_SECRET_WORDS = ("parola", "sifre", "password")
 _CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
 _TCKN = re.compile(r"(?<!\d)[1-9]\d{10}(?!\d)")
 _COORD_VERBS = ("mouse_move", "click_at", "double_click_at", "right_click_at")
@@ -31,15 +37,25 @@ _WHEEL = re.compile(r"^(up|down)( \d{1,2})?$")
 _SCHEME = re.compile(r"^([a-z][a-z0-9+.-]*):", re.I)
 
 
+def _security_text(text: str) -> str:
+    # Dikte metnine veya URL'ye dokunmadan yalnızca denetim kopyasını sadeleştir.
+    text = unicodedata.normalize("NFKC", text)
+    return "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+
+
+def _words(text: str) -> list[str]:
+    return normalize(_security_text(text)).translate(_FOLD).split()
+
+
 def is_risky_name(name: str) -> bool:
-    return any(tok.startswith(_RISKY_STEMS) for tok in normalize(name).split())
+    return any(tok.startswith(_RISKY_STEMS) for tok in _words(name))
 
 
 def secret_reason(text: str) -> str:
-    digits = re.sub(r"(?<=\d)[\s./()_–-]+(?=\d)", "", text)
+    digits = re.sub(r"(?<=\d)[\s.,:;/()_–—-]+(?=\d)", "", _security_text(text))
     if _CARD.search(digits) or _TCKN.search(digits) or re.search(r"\d{13,}", digits):
         return "kart/kimlik numarası yazılmaz"
-    if any(t.startswith(_SECRET_WORDS) or t in {"pin", "pın"} for t in normalize(text).split()):
+    if any(t.startswith(_SECRET_WORDS) or t == "pin" for t in _words(text)):
         return "parola yazılmaz"
     return ""
 
@@ -47,17 +63,25 @@ def secret_reason(text: str) -> str:
 def check(cmd: Command) -> Decision:
     arg = cmd.arg
     if cmd.verb in ("click", "click_name"):
-        for tok in normalize(arg).split():
-            if tok.startswith(_RISKY_STEMS):
-                return Decision("confirm", f"'{arg}' geri alınamayan bir işlem olabilir")
+        if is_risky_name(arg):
+            return Decision("confirm", f"'{arg}' geri alınamayan bir işlem olabilir")
     elif cmd.verb == "open":
         low = arg.lower().split("?")[0].split("#")[0]
-        if low.startswith(("chrome://settings", "edge://settings")):
+        decoded = unquote_plus(unquote_plus(arg))
+        try:
+            address = urlsplit(decoded if "://" in decoded else "//" + decoded)
+        except ValueError:
+            return Decision("deny", "geçersiz adres")
+        settings = low.startswith(("chrome://settings", "edge://settings"))
+        data = address.query + " " + address.fragment if settings else decoded
+        if address.username is not None or secret_reason(data):
+            return Decision("deny", "adreste hassas bilgi kullanılamaz")
+        if settings:
             return Decision("confirm", "tarayıcı ayarları")
         m = _SCHEME.match(arg.strip())
         if (m and m.group(1).lower() not in ("http", "https")) or " " in arg.strip():
             return Decision("deny", "yalnızca http/https adresleri açılır")
-        if low.endswith(_DOWNLOAD_EXT):
+        if address.path.lower().endswith(_DOWNLOAD_EXT):
             return Decision("confirm", "dosya indirme")
     elif cmd.verb == "uia":
         if arg not in TARGETS:
@@ -76,7 +100,12 @@ def check(cmd: Command) -> Decision:
         if not re.fullmatch(r"(shift|ctrl|alt|up|down|left|right) (?:[1-5]|[0-4]\.\d{1,2})", arg) or float(arg.split()[1]) <= 0:
             return Decision("deny", "desteklenmeyen tuş veya süre (en çok 5 sn)")
     elif cmd.verb == "key":
-        keys = "".join(arg.lower().split()).split("+")
+        keys = [k.strip().lower() for k in arg.split("+")]
+        modifiers, key = set(keys[:-1]), keys[-1]
+        shortcut = bool(modifiers & {"ctrl", "alt", "win"} and re.fullmatch("[a-z0-9]", key))
+        if (not modifiers <= _MODIFIERS or len(modifiers) != len(keys) - 1 or
+                not (shortcut or key in _NAMED_KEYS or re.fullmatch(r"f(?:[1-9]|1[0-2])", key))):
+            return Decision("deny", "metin için yazma komutu gerekli")
         if (set(keys) & {"v", "insert", "ins"} and len(keys) > 1 or
                 set(keys) & {"c", "x"} and any(k.startswith(("ctrl", "control")) for k in keys)):
             return Decision("deny", "pano için denetimli komut kullanın")
