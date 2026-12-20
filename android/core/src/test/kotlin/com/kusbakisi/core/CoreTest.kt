@@ -419,4 +419,60 @@ class PlannerTest {
             .handle("qwe rty zxc")
         assertTrue(ran.isEmpty()); assertTrue(said.last().startsWith("Yapılamaz"))
     }
+
+    @Test fun clickPhrasesFromRealPhone() {
+        val r = Router()
+        assertEquals(listOf(c("click_text", "dur")), r.route("ekrandaki dur yazisina tikla"))
+        assertEquals(listOf(c("click_text", "dur")), r.route("dur a tikla"))
+        assertEquals(listOf(c("click_text", "giriş yap")), r.route("giriş yap butonuna bas"))
+        assertEquals(listOf(c("click_text", "abone ol")), r.route("şu abone ol yazısına dokun"))
+        assertEquals("say", r.route("mod ekle")!![0].verb)
+    }
+
+    class RecPlanner(val out: List<Command>?) : Planner {
+        var seen: List<String> = emptyList()
+        override suspend fun plan(text: String): List<Command>? = out
+        override suspend fun plan(text: String, history: List<String>): List<Command>? { seen = history; return out }
+    }
+
+    @Test fun plannerGetsConversationHistoryForFollowUps() = runBlocking {
+        val said = mutableListOf<String>(); val ran = mutableListOf<Command>()
+        val p = object : Platform { override suspend fun run(cmd: Command): StepResult { ran += cmd; return StepResult(true) } }
+        val pl = RecPlanner(listOf(c("say", "Modun adı ne olsun ve ne yapsın?")))
+        val w = MemoryWorkflows()
+        val ctl = Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, { said += it }, planner = pl, workflows = w)
+        ctl.handle("şimdi bi otomasyon eklicem sana")
+        assertEquals("Modun adı ne olsun ve ne yapsın?", said.last())
+        val pl2 = RecPlanner(listOf(c("wf_save", "ders|sesi yüzde 10 yap, notlar uygulamasını aç")))
+        // aynı denetleyicide ikinci tur: geçmişte soru görünmeli
+        val f = Controller::class.java.getDeclaredField("planner"); f.isAccessible = true; f.set(ctl, pl2)
+        ctl.handle("adı ders olsun sesi kıssın notları açsın")
+        assertTrue(pl2.seen.any { it.contains("Modun adı ne olsun") })
+        assertTrue(pl2.seen.any { it.startsWith("Sen: şimdi bi otomasyon") })
+        assertEquals(listOf("ders"), w.names())
+    }
+
+    @Test fun retiredModelFallsBackToNextAndErrorIsShown() = runBlocking {
+        val urls = mutableListOf<String>(); val bodies = mutableListOf<String>()
+        val http = object : Http {
+            override suspend fun post(url: String, headers: Map<String, String>, body: String): String? {
+                urls += url; bodies += body
+                return if (body.contains("gpt-oss-120b")) { NetLog.code = 404; NetLog.last = "HTTP 404 model gone"; null }
+                else """{"choices":[{"message":{"content":"open_app youtube"}}]}"""
+            }
+        }
+        assertEquals(listOf(c("open_app", "youtube")), LlmPlanner({ "K" }, http).plan("yutubu aç bakalım"))
+        assertTrue(bodies[0].contains("openai/gpt-oss-120b")); assertTrue(bodies[1].contains("openai/gpt-oss-20b"))
+        val gh = object : Http {
+            override suspend fun post(url: String, headers: Map<String, String>, body: String): String? {
+                urls += url; NetLog.code = 401; NetLog.last = "HTTP 401 geçersiz anahtar"; return null
+            }
+        }
+        val said = mutableListOf<String>()
+        val p = object : Platform { override suspend fun run(cmd: Command) = StepResult(true) }
+        Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, { said += it },
+            planner = GeminiPlanner({ "K" }, gh)).handle("qwe rty zxc")
+        assertTrue(said.last().contains("401"))
+        assertTrue(urls.last().contains("gemini-3.5-flash-lite"))
+    }
 }

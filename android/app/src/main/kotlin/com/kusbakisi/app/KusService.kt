@@ -80,9 +80,23 @@ class KusService : AccessibilityService() {
         val all = mutableListOf<AccessibilityNodeInfo>()
         visit(root, all)
         val want = Text.fold(label)
+        if (want.isEmpty()) return false
+        val wantWords = want.split(" ")
         val candidates = all.filter { !isPassword(it) && labelOf(it).isNotBlank() }
-        val node = candidates.firstOrNull { Text.fold(labelOf(it)) == want }
-            ?: candidates.firstOrNull { Text.fold(labelOf(it)).contains(want) } ?: return false
+        // Puanla: birebir > başlıyor > içeriyor > tüm kelimeler var > 1-2 harf hatası
+        fun score(n: AccessibilityNodeInfo): Int {
+            val l = Text.fold(labelOf(n))
+            return when {
+                l == want -> 100
+                l.startsWith(want) -> 80
+                l.split(" ").any { it == want } -> 75
+                l.contains(want) -> 60
+                wantWords.all { w -> l.contains(w) } -> 50
+                want.length >= 4 && l.split(" ").any { near(it, want) } -> 40
+                else -> 0
+            } + (if (n.isClickable) 5 else 0) - minOf(l.length / 40, 5)
+        }
+        val node = candidates.map { it to score(it) }.filter { it.second > 0 }.maxByOrNull { it.second }?.first ?: return false
         var cur: AccessibilityNodeInfo? = node
         while (cur != null && !cur.isClickable) cur = cur.parent
         return (cur ?: node).performAction(AccessibilityNodeInfo.ACTION_CLICK)
@@ -113,6 +127,17 @@ class KusService : AccessibilityService() {
         val target = cur ?: node
         if (node.isEditable) node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         return target.performAction(AccessibilityNodeInfo.ACTION_CLICK) || node.isEditable
+    }
+
+    /** En çok 2 harf farkı (konuşma tanıma hataları için). */
+    private fun near(a: String, b: String): Boolean {
+        if (kotlin.math.abs(a.length - b.length) > 2) return false
+        val d = Array(a.length + 1) { IntArray(b.length + 1) }
+        for (i in 0..a.length) d[i][0] = i
+        for (j in 0..b.length) d[0][j] = j
+        for (i in 1..a.length) for (j in 1..b.length)
+            d[i][j] = minOf(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+        return d[a.length][b.length] <= 2
     }
 
     /** Odaktaki yazı alanının sonuna ekler. Parola alanı ise reddeder. */

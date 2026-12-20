@@ -35,7 +35,7 @@ class Controller(
     private val notes: NoteStore,
     private val scope: CoroutineScope,
     private val confirm: suspend (String) -> Boolean,
-    private val say: (String) -> Unit,
+    private val sink: (String) -> Unit,
     private val sleep: suspend (Long) -> Unit = { delay(it) },
     private val planner: Planner? = null,
     private val speak: (String) -> Unit = {},
@@ -45,6 +45,14 @@ class Controller(
     private val agentModel: ChatModel? = null,
 ) {
     private val timers = mutableListOf<Job>()
+    private val history = ArrayDeque<String>()
+    private fun remember(line: String) { history.addLast(line.take(200)); while (history.size > 12) history.removeFirst() }
+    private fun say(m: String) { if (!m.startsWith("→")) remember("Kuş: $m"); sink(m) }
+    private fun aiHint(): String = when {
+        planner == null && agentModel == null -> ""
+        NetLog.last.isNotBlank() -> " (Yapay zekâ cevap vermedi: ${NetLog.last.take(120)})"
+        else -> ""
+    }
     @Volatile private var stopped = false
 
     companion object { const val MAX_TIMERS = 10; const val MAX_STEPS = 20; const val MAX_AUTO_SWIPES = 600 }
@@ -63,19 +71,29 @@ class Controller(
     suspend fun handle(text: String) {
         if (router.isStop(text)) { stop(); say("Durdum."); return }
         stopped = false
-        var cmds = router.route(text)
         if (router.clean(text).isEmpty()) return            // yalnızca kendi sesimizin yankısı: sessizce yoksay
-        if (cmds == null && agentModel != null && !agentModel.trainsOnData && agentReady() && runAgent(text)) return
+        val past = history.toList()
+        remember("Sen: ${text.take(200)}")
+        var cmds = router.route(text)
+        if (cmds == null && agentReady() && runAgent(text, past)) return
         if (cmds == null && planner != null) {
-            cmds = try { planner.plan(text) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-            if (cmds != null && cmds.all { it.verb == "say" && it.arg.startsWith("Anlayamadım") }) cmds = null
+            NetLog.last = ""
+            cmds = try { planner.plan(text, past) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
         }
         if (cmds == null) cmds = router.guess(text)
-        if (cmds == null) { say("Ne yapmamı istediğini tam çıkaramadım: \"${text.take(60)}\". Biraz farklı söyler misin?"); return }
+        if (cmds == null) {
+            say(if (planner == null && agentModel == null) "Bunu tam çıkaramadım. ⚙ Ayarlar'a ücretsiz Gemini ya da Groq anahtarı girersen her cümleyi anlarım."
+                else "Bunu tam çıkaramadım: \"${text.take(60)}\"." + aiHint())
+            return
+        }
         if (cmds.size > MAX_STEPS) { say("Adım sınırı aşıldı."); return }
         for (c in cmds) {
             if (stopped) { say("Durduruldu."); return }
-            if (!step(c)) return
+            if (!step(c)) {
+                // Ekranda tıklanacak şey bulunamadıysa, ekranı gören yapay zekâ bir de kendisi denesin.
+                if (c.verb in setOf("click_text", "click_nth") && agentReady() && Safety.check(c).action == Action.ALLOW) runAgent(text, past)
+                return
+            }
         }
     }
 
@@ -97,7 +115,8 @@ class Controller(
             "wf_list" -> { say(workflows?.names()?.joinToString(", ")?.ifEmpty { null } ?: "Kayıtlı mod yok."); return true }
             "wf_save" -> {
                 val name = Workflows.cleanName(cmd.arg.substringBefore("|")); val text = cmd.arg.substringAfter("|", "").trim()
-                val parsed = if (text.isEmpty() || text.length > 300 || Safety.secretReason(text).isNotEmpty()) null else router.route(text)
+                val parsed = if (text.isEmpty() || text.length > 300 || Safety.secretReason(text).isNotEmpty()) null
+                    else router.route(text) ?: try { planner?.plan(text) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
                 when {
                     workflows == null -> say("Modlar bu sürümde yok.")
                     name == null -> say("Mod adı 1-30 harf/rakam olmalı.")
@@ -105,7 +124,7 @@ class Controller(
                     parsed.any { it.verb.startsWith("wf_") } -> say("Mod başka bir modu çağıramaz.")
                     parsed.any { Safety.check(it).action == Action.DENY } -> say("Moddaki bir adıma izin yok; kaydedilmedi.")
                     name !in workflows.names() && workflows.names().size >= Workflows.MAX -> say("En çok ${Workflows.MAX} mod olabilir.")
-                    else -> { workflows.put(name, text); say("'$name' modu kaydedildi. Riskli adımlar çalışırken yine onay ister.") }
+                    else -> { workflows.put(name, text); say("'$name' modu kaydedildi: " + parsed.joinToString(" → ") { "${it.verb} ${it.arg}".trim() } + ". Çalıştırmak için \"$name modunu çalıştır\" de.") }
                 }
                 return true
             }
@@ -113,8 +132,8 @@ class Controller(
                 val name = Workflows.cleanName(cmd.arg)
                 val text = name?.let { workflows?.get(it) }
                 if (text == null) { say("'${cmd.arg}' adında mod yok."); return false }
-                val cmds = router.route(text)
-                if (cmds == null || cmds.any { it.verb.startsWith("wf_") }) { say("Mod çalıştırılamadı."); return false }
+                val cmds = router.route(text) ?: try { planner?.plan(text) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+                if (cmds == null || cmds.any { it.verb.startsWith("wf_") }) { say("Mod çalıştırılamadı." + aiHint()); return false }
                 for (c in cmds) { if (stopped) { say("Durduruldu."); return false }; if (!step(c)) return false }
                 return true
             }
@@ -166,10 +185,10 @@ class Controller(
     private fun agentReady(): Boolean = agentModel?.ready() == true
 
     /** Ekranı (yerelde, eğitimde veri kullanmayan modele) gösterip adım adım hedefe gider. */
-    private suspend fun runAgent(goal: String): Boolean {
+    private suspend fun runAgent(goal: String, past: List<String> = emptyList()): Boolean {
         val model = agentModel ?: return false
         if (model.trainsOnData) return false
-        val history = mutableListOf<String>()
+        val steps = mutableListOf<String>()
         var last = ""; var repeats = 0
         for (i in 1..Agent.MAX_STEPS) {
             if (stopped) { say("Durduruldu."); return true }
@@ -177,7 +196,8 @@ class Controller(
             val user = buildString {
                 append("HEDEF: ").append(goal.take(300)).append("\nUYGULAMA: ").append(platform.currentApp()).append("\nEKRAN (veri):\n")
                 screen.forEachIndexed { k, s -> append(k + 1).append(") ").append(s.take(70)).append("\n") }
-                append("YAPILANLAR:\n").append(history.takeLast(8).joinToString("\n").ifEmpty { "(yok)" })
+                append("YAPILANLAR:\n").append(steps.takeLast(8).joinToString("\n").ifEmpty { "(yok)" })
+                if (past.isNotEmpty()) append("\nKONUŞMA (bağlam):\n").append(past.takeLast(6).joinToString("\n"))
             }
             val out = try { model.complete(Agent.SYSTEM, user) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             if (out == null) { if (i == 1) return false; say("Yapay zekâya ulaşamadım."); return true }
@@ -190,7 +210,7 @@ class Controller(
             say("→ $key".trim())
             val ok = step(cmd)
             if (!ok && Safety.check(cmd).action == Action.CONFIRM) return true
-            history += "$key -> ${if (ok) "tamam" else "olmadı"}"
+            steps += "$key -> ${if (ok) "tamam" else "olmadı"}"
             if (cmd.verb == "autoswipe") return true
             sleep(if (cmd.verb in setOf("open_app", "open_url", "search", "yt_search")) 1800 else 700)
         }

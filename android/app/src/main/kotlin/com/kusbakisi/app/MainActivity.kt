@@ -292,7 +292,12 @@ class MainActivity : Activity() {
         bubble(t, true)
         if (router.isStop(t)) { controller.stop(); current?.cancel(); tts?.stop(); say("Durdum."); return }
         current?.cancel()
-        current = scope.launch { controller.handle(t); ui.postDelayed({ maybeListen() }, 600) }
+        val thinking = Runnable { live.text = "Düşünüyorum…"; live.visibility = View.VISIBLE }
+        ui.postDelayed(thinking, 400)
+        current = scope.launch {
+            try { controller.handle(t) } finally { ui.removeCallbacks(thinking); if (!listening) live.visibility = View.GONE }
+            ui.postDelayed({ maybeListen() }, 600)
+        }
     }
 
     /** Riskli işlerde Evet/Hayır sorar; 15 sn cevap yoksa HAYIR sayılır. */

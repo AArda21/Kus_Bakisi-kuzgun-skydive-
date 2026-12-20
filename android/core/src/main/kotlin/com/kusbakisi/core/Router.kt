@@ -54,7 +54,8 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
             "sesini" to "sesini", "dusur" to "düşür", "gec" to "geç", "siradaki" to "sıradaki", "bugun" to "bugün", "gunlerden" to "günlerden",
             "zamanlayici" to "zamanlayıcı", "zamanlayicilari" to "zamanlayıcıları", "iptal" to "iptal", "vazgec" to "vazgeç",
             "kur" to "kur", "aksam" to "akşam", "ogle" to "öğle", "yarin" to "yarın", "fener" to "fener", "flasi" to "flaşı", "isigi" to "ışığı",
-            "isik" to "ışık", "kapa" to "kapat", "gir" to "gir", "dakikasonra" to "dakika sonra", "bildirimleri" to "bildirimleri",
+            "isik" to "ışık", "yazisina" to "yazısına", "yazisi" to "yazısı", "tusuna" to "tuşuna", "giris" to "giriş",
+            "dokun" to "dokun", "tiklat" to "tıklat", "otomasyon" to "otomasyon", "olustur" to "oluştur", "kapa" to "kapat", "gir" to "gir", "dakikasonra" to "dakika sonra", "bildirimleri" to "bildirimleri",
             "goster" to "göster", "oku" to "oku", "neler" to "neler", "ne" to "ne", "modunu" to "modunu", "modlarimi" to "modlarımı",
             "sil" to "sil", "kaydet" to "kaydet", "acin" to "açın", "kapatin" to "kapatın", "izle" to "izle", "dinle" to "dinle",
             "cok" to "çok", "az" to "az", "sesi" to "sesi", "kilitle" to "kilitle", "bas" to "bas", "dugmesine" to "düğmesine",
@@ -124,6 +125,8 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         WF_RUN.matchEntire(raw)?.let { return listOf(Command("wf_run", it.groupValues[1].trim())) }
         WF_DEL.matchEntire(raw)?.let { return listOf(Command("wf_delete", it.groupValues[1].trim())) }
         if (Text.normalize(raw) in setOf("modlarımı listele", "modlarımı göster", "modlarım neler")) return listOf(Command("wf_list"))
+        if (Regex("^(?:yeni )?(?:mod|otomasyon|rutin|kısayol) (?:ekle|oluştur|yap|kur)$").matches(Text.normalize(raw)))
+            return listOf(Command("say", "Tamam. Şöyle söyle: \"ders modunu kaydet: sesi yüzde 10 yap, notlar uygulamasını aç\". Sonra \"ders modunu çalıştır\" demen yeter."))
         NOTE_ADD.matchEntire(raw)?.let { return listOf(Command("note_add", it.groupValues[1].trim())) }
         val low = Text.normalize(raw)
         when (low) {
@@ -173,6 +176,17 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
             }
         }
         return out.ifEmpty { null }
+    }
+
+    /** "ekrandaki dur yazısına", "giriş yap butonuna", "dur a" -> tıklanacak yazı. */
+    private fun clickLabel(words: List<String>): String {
+        val lead = setOf("ekrandaki", "ekranda", "şu", "bu", "şuradaki", "oradaki", "üstteki", "alttaki", "en", "tam")
+        val tail = setOf("yazısına", "yazısı", "yazıya", "yazana", "yazan", "yazılı", "yazılana", "düğmesine", "butonuna", "düğmeye",
+            "butona", "tuşuna", "tuşa", "simgesine", "ikonuna", "şuna", "yere", "kısma", "kısmına", "seçeneğine", "sekmesine", "linkine", "bağlantısına")
+        val leadF = lead.map { Text.fold(it) }.toSet(); val tailF = tail.map { Text.fold(it) }.toSet()
+        var w = words.dropWhile { Text.fold(it) in leadF }
+        while (w.isNotEmpty() && (Text.fold(w.last()) in tailF || w.last() in setOf("a", "e", "ya", "ye", "na", "ne", "ın", "in"))) w = w.dropLast(1)
+        return w.joinToString(" ")
     }
 
     /** Kısa video uygulaması niyeti: "tiktoka git, ben dur diyene kadar teker teker kaydır", "youtube shorts aç". */
@@ -280,8 +294,8 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         if (t.size >= 4 && t.last() in setOf("aç", "tıkla") && t[t.size - 3] == "başlıklı" && t[t.size - 2].startsWith("video")) {
             return listOf(Command("click_text", t.dropLast(3).joinToString(" ")))
         }
-        if (t.size >= 2 && t.last() in setOf("tıkla", "bas")) {
-            val name = t.dropLast(1).filterNot { it in setOf("düğmesine", "butonuna", "düğmeye", "butona", "şuna") }.joinToString(" ")
+        if (t.size >= 2 && t.last() in setOf("tıkla", "bas", "dokun", "tıklat")) {
+            val name = clickLabel(t.dropLast(1))
             if (name.isNotEmpty()) return listOf(Command("click_text", name))
         }
         if (t.size >= 2 && t.last() == "ara") {
