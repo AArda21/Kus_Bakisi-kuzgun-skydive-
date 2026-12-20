@@ -38,6 +38,7 @@ class Controller(
     private val speak: (String) -> Unit = {},
     private val preferences: LocalPreferences? = null,
     private val queue: TimerQueue? = null,
+    private val completed: (String, List<Command>) -> Unit = { _, _ -> },
 ) {
     private val timers = mutableListOf<Job>()
     @Volatile private var generation = 0L
@@ -89,6 +90,7 @@ class Controller(
             }
             if (local == null && c.verb == "say") return
         }
+        if (ticket == generation && local != null) completed(text, local)
     }
 
     private suspend fun approve(reason: String, ticket: Long): Boolean {
