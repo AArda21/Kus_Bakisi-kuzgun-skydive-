@@ -32,7 +32,7 @@ object Safety {
         return when (cmd.verb) {
             "open_app" -> when {
                 a.isEmpty() || a.length > 40 -> deny("uygulama adı geçersiz")
-                Text.fold(a) in setOf("ayarlar", "ayar") -> Decision(Action.CONFIRM, "Ayarlar açılacak")
+                Text.fold(a) in setOf("ayarlar", "ayar") -> allow()   // yalnızca uygulamayı açar; içindeki riskli tıklamalar (ayar etiketleri) yine onay ister
                 else -> allow()
             }
             "open_url" -> {

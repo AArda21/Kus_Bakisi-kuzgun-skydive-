@@ -322,9 +322,20 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         return null
     }
 
+    /** Bir uygulamanın İÇİNDE ekranla etkileşim isteyen cümleler: kural eşleştirmesi yanlış tahmin eder, ajana bırakılır. */
+    private fun inAppUi(n: String): Boolean {
+        val w = n.split(" ")
+        if (w.size < 3) return false
+        if (Regex("(?<![\\p{L}])(?:kutu|kutucuğ|çubuğ|çubuk|alan|yazı alan|arama)\\p{L}*\\s.*(?<![\\p{L}])(?:yaz|ara|bul)$").containsMatchIn(n) && w.last() in setOf("yaz", "ara", "bul")) return true
+        val first = w[0]
+        return Regex("^\\p{L}{3,}(?:da|de|ta|te)$").matches(first) && first !in setOf("youtubeda", "youtubeta", "googleda", "ytde") && SITE_SUFFIX.matchEntire(first) == null &&
+            w.last() in setOf("ara", "bul", "yaz", "tıkla", "bas", "aç", "kapat", "aç", "seç")
+    }
+
     private fun clause(n0: String): List<Command>? {
         val n = n0.split(" ").filter { it !in FILLERS }.mapIndexed { i, w -> if (i == 0) SITE_SUFFIX.matchEntire(w)?.groupValues?.get(1) ?: w else w }.joinToString(" ")
         if (n.isEmpty()) return null
+        if (inAppUi(n)) return null   // "ayarlarda arama kutucuğuna X yaz" gibi uygulama içi işler: ekranı gören ajan çözer
         if (n in setOf("ekranda ne var", "ekranı oku", "ekranda neler var", "ekrana bak")) return listOf(Command("screen_read"))
         ORDINAL.matchEntire(n)?.let { m ->
             val w = m.groupValues[1].ifEmpty { m.groupValues[2] }

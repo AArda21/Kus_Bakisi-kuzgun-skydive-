@@ -210,7 +210,13 @@ class KusService : AccessibilityService() {
 
     /** Odaktaki yazı alanının sonuna ekler. Parola alanı ise reddeder. */
     fun typeText(text: String): String? {
-        val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return "Odakta yazı alanı yok"
+        val root = rootInActiveWindow
+        // Odakta alan yoksa ekrandaki ilk düzenlenebilir alanı bul, odakla ve onu kullan (arama kutusu tıklanınca yeni alan açılır).
+        val node = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: root?.let { r ->
+            val q = ArrayDeque<AccessibilityNodeInfo>().apply { add(r) }; var found: AccessibilityNodeInfo? = null; var n = 0
+            while (q.isNotEmpty() && found == null && n++ < 400) { val x = q.removeFirst(); if (x.isEditable && x.isVisibleToUser) found = x else for (i in 0 until x.childCount) x.getChild(i)?.let { q.add(it) } }
+            found?.also { it.performAction(AccessibilityNodeInfo.ACTION_FOCUS); it.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+        } ?: return "Odakta yazı alanı yok"
         if (isPassword(node)) return "Parola alanına yazılmaz"
         val existing = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, existing + text) }

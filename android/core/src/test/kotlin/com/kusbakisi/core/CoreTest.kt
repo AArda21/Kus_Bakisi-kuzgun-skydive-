@@ -117,7 +117,7 @@ class SafetyTest {
         assertEquals(Action.DENY, d("open_url", "intent://x"))
         assertEquals(Action.DENY, d("open_url", "file:///sdcard/x"))
         assertEquals(Action.CONFIRM, d("open_url", "https://a.com/x.apk"))
-        assertEquals(Action.CONFIRM, d("open_app", "Ayarlar"))
+        assertEquals(Action.ALLOW, d("open_app", "Ayarlar"))
         assertEquals(Action.ALLOW, d("open_app", "whatsapp"))
     }
 
@@ -838,5 +838,15 @@ class ResearchTest {
         val none = object : Http { override suspend fun post(url: String, headers: Map<String, String>, body: String): String? = null }
         val ok = object : ChatModel { override val trainsOnData = false; override suspend fun complete(system: String, user: String): String? = "skydive" }
         assertNull(Researcher(none, ok).run("skydive", "") {})
+    }
+}
+
+class InAppUiTest {
+    @Test fun inAppInstructionsGoToAgentNotGuessedByRules() {
+        val r = Router()
+        listOf("ayarlarda uygulamalar ara", "ayarlarda arama kutucuğuna uygulamalar yaz", "arama kutusuna kuzgun yaz", "instagramda mesajlar sekmesine bas").forEach { assertNull(r.route(it), it) }
+        assertEquals("yt_search", r.route("youtubeda gumball ara")!![0].verb); assertEquals("search", r.route("google'da hava durumu ara")!![0].verb)
+        assertEquals("open_app", r.route("ayarları aç")!![0].verb)
+        assertEquals(Action.ALLOW, Safety.check(Command("open_app", "ayarlar")).action); assertEquals(Action.CONFIRM, Safety.check(Command("click_text", "Ayarları sil")).action)
     }
 }

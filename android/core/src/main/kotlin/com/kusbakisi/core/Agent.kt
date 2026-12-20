@@ -37,7 +37,7 @@ media next|prev|play|pause | volume up <1-15>|down <1-15>|set <0-100> | wait <1-
 autoswipe <saniye> (dur denene kadar kaydır) | torch on|off | alarm <SS:DD>
 wf_save <ad>|<adımlar> | wf_run <ad> | wf_list   (modlar/otomasyonlar)
 mem_add <kullanıcının hatırlamanı istediği bilgi>
-Ekran satırlarında [tür konum] etiketi varsa (ör. [düğme sağ-üst]) "sağ üstteki" gibi konum isteklerinde onu kullan. "ekran değişmedi" yazan adım işe yaramamıştır; başka yol dene.
+Ekran satırlarında [tür konum] etiketi varsa (ör. [düğme sağ-üst]) "sağ üstteki" gibi konum isteklerinde onu kullan. "Bir arama/yazı kutusuna yazmak için: önce kutuya click_nth, ardından ekranı yeniden oku (çoğu zaman yeni bir yazı alanı açılır; onu bulup tıkla), sonra type. type \"olmadı\" derse alana yeniden click_nth yapıp tekrar dene; kullanıcı istemedikçe Enter basma. "ekran değişmedi" yazan adım işe yaramamıştır; başka yol dene.
 HEDEF'te DÜZELTME satırı varsa kullanıcı sonradan bir şey ekledi/değiştirdi: ona göre devam et.
 done <kullanıcıya kısa Türkçe cevap ya da soru>  (hedef tamamsa, sohbet/soru ise ya da eksik bilgi varsa)
 Kullanıcının cümlesi karışık olabilir ve birden çok iş içerebilir (ör. "youtube'u aç sonra şu enes baturun son videosunu bul ama önce sesi biraz kıs"): hepsini doğru sırayla, birer birer yap; hepsi bitince done ile kısaca ne yaptığını söyle.
