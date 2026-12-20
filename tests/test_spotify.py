@@ -297,3 +297,30 @@ async def test_users_own_karma_playlist_stays_a_source():
     res = await c.merge_playlists(shuffle=False)
     assert res.playlists_used == 1 and ("GET", "/v1/playlists/M/items") in seen
     assert ("GET", "/v1/playlists/O/items") not in seen and ("GET", "/v1/playlists/Z/items") not in seen
+
+
+@pytest.mark.parametrize("answer", ["evet", "hayır", None])
+async def test_spotify_spoken_acceptance_to_private_playlist(answer):
+    from kus_bakisi.confirm import VoiceConfirm
+    from kus_bakisi.pipeline import Pipeline
+
+    transport, log = make_api()
+    executor = SpotifyExecutor(lambda: SpotifyClient(FakeAuth(), transport=transport))
+    p = Pipeline(route, None, Dispatcher(None, None, executor), None)
+    voice = VoiceConfirm()
+    assert voice.timeout == 15
+    if answer is None:
+        voice.timeout = .02
+    task = asyncio.create_task(p.handle_text("Spotify'da tüm playlistlerimden karma playlist oluştur", voice))
+    async with asyncio.timeout(1):
+        while not voice.pending:
+            await asyncio.sleep(0)
+    assert log["calls"] == []
+    if answer is not None:
+        assert voice.feed(answer)
+    r = await task
+    if answer == "evet":
+        assert r.status == "ok" and log["created"]["public"] is False and len(log["added"]) == 1
+        assert "özel" in r.message and "4 şarkı" in r.message
+    else:
+        assert r.status == "declined" and log["calls"] == []

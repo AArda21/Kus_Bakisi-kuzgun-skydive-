@@ -147,7 +147,7 @@ def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | No
             len(toks) == 2 or toks[-1] in OPEN_VERBS | {"tıkla"}):
         return Command("click_nth", str(ORDINALS.get(toks[0], toks[0]))), last_site
     if any(t.startswith("playlist") for t in toks):
-        if any(t.startswith(("karma", "birleş", "oluştur")) for t in toks):
+        if toks[-1] in {"birleştir", "oluştur", "yap", "hazırla"}:
             return Command("spotify", "merge"), last_site
         if any(t.startswith(("incele", "listele", "göster")) for t in toks):
             return Command("spotify", "list"), last_site
@@ -200,6 +200,9 @@ def route(text: str) -> list[Command] | None:
             cmds.append(direct)
             continue
         norm = _spoken(normalize(raw))
+        if ("playlist" in norm or "oynatma liste" in norm) and any(
+                t in norm.split() for t in {"oluşturma", "birleştirme", "istemiyorum", "yapma"}):
+            return []  # Açık olumsuzluğu modele aktarma.
         res = _clause(norm, last_site)
         if res is None:
             return None

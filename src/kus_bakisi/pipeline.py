@@ -152,6 +152,8 @@ class Pipeline:
             message = "Durduruldu"
         elif notes:
             message = " ".join(notes)
+        elif steps and steps[-1][0].verb == "spotify" and steps[-1][0].arg.startswith("merge") and steps[-1][1].ok:
+            message = steps[-1][1].detail or "Özel playlist oluşturuldu."
         else:
             message = "Tamam" if outcome in ("ok", "done") else "Başarısız"
         self._emit("idle", message)
@@ -175,6 +177,8 @@ class Pipeline:
                 self._read_only = False
             else:
                 cmds = None
+        if cmds == []:
+            return "none", "noise"
         if cmds is not None:
             source = "router"
             outcome = "ok"

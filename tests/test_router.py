@@ -110,3 +110,8 @@ def test_search_conjunction_and_stop_during_compound():
     assert is_stop_word("lütfen dur")
     assert is_stop_word("dur artık")
     assert route("not defteri hakkında haber aç") is None
+
+
+@pytest.mark.parametrize("text", ["karma playlist oluşturma", "playlistlerimi birleştirme", "playlist oluşturmak istemiyorum"])
+def test_no_merge_on_negation(text):
+    assert Command("spotify", "merge") not in (route(text) or [])

@@ -61,7 +61,7 @@ class Page:
         self.fronted = False
         self.read_data = {}
 
-    async def goto(self, url):
+    async def goto(self, url, **kwargs):
         if self.fail:
             raise self.fail
         self.url = url
@@ -294,19 +294,13 @@ async def test_voice_youtube_second_video_without_planner():
     page.sel_map["ytd-video-renderer a#video-title"] = videos
     page.url = "about:blank"
 
-    async def search(url):
+    async def search(url, **kwargs):
         page.url = url
 
     page.goto = search
-    # Arama yeni sekme açsa da aynı sahte sonuç listesini döndür.
-    st["ctxs"][0].new_page = lambda: existing(page)
     p = Pipeline(route, None, ex, None)
     r = await p.handle_text("YouTube'a gir, lofi müzik ara, ikinci sonucu aç", None)
     assert r.source == "router" and videos[1].clicked and not videos[0].clicked
-
-
-async def existing(page):
-    return page
 
 
 def test_read_script_ignores_field_values():
@@ -361,3 +355,19 @@ async def test_confirmation_bound_to_actual_browser_target():
     p = Pipeline(lambda t: [Command("click", "Devam")], None, Dispatcher(ex, None), None)
     report = await p.handle_text("devam", confirm)
     assert asked and report.status == "denied" and not button.clicked
+
+
+async def test_youtube_search_reuses_site_tab_and_waits_for_dom():
+    ex, st = make()
+    await ex.connect()
+    page = st["ctxs"][0].pages[0]
+    page.url = "https://www.youtube.com/"
+    events = []
+
+    async def goto(url, **kwargs):
+        events.append((url, kwargs))
+
+    page.goto = goto
+    url = "https://www.youtube.com/results?search_query=muzik"
+    await ex.run(Command("open", url))
+    assert len(st["ctxs"][0].pages) == 1 and events == [(url, {"wait_until": "domcontentloaded"})]

@@ -242,9 +242,12 @@ class ChromeExecutor:
             if "://" not in arg:
                 arg = "https://" + arg
             page = await self._page()
-            if page.url not in BLANK_URLS:
+            destination = urlsplit(arg)
+            same_video_search = (destination.hostname == urlsplit(page.url).hostname == "www.youtube.com"
+                                 and destination.path == "/results")
+            if page.url not in BLANK_URLS and not same_video_search:
                 page = self._cur = await self._ctx.new_page()
-            await page.goto(arg)
+            await page.goto(arg, wait_until="domcontentloaded")
         elif v == "search":
             await (await self._page()).goto(f"https://www.google.com/search?q={quote(arg)}")
         elif v == "read":

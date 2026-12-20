@@ -530,3 +530,19 @@ async def test_sensitive_screen_label_not_echoed_in_look_error():
     p, _ = look_pipe([[]], Screen())
     r = await p.handle_text("ekrana bak", yes)
     assert "4111" not in r.message and "Yapamadım" in r.message
+
+
+@pytest.mark.parametrize("label", ["Öde", "Satın al", "Gönder", "Sil", "İndir", "Ayarlar"])
+async def test_risky_voice_actions_block_until_explicit_yes(label):
+    from kus_bakisi.confirm import VoiceConfirm
+    p, _, d = mk()
+    for answer in ("hayır", "evet"):
+        voice = VoiceConfirm()
+        task = asyncio.create_task(p.handle_text(f"{label} düğmesine bas", voice))
+        async with asyncio.timeout(.5):
+            while not voice.pending and not task.done():
+                await asyncio.sleep(0)
+        assert not d.ran and voice.feed(answer)
+        report = await task
+        assert report.status == ("ok" if answer == "evet" else "declined")
+    assert len(d.ran) == 1
