@@ -78,6 +78,9 @@ class Pipeline:
         if self._stop.is_set():
             return "stopped"
         d = check(cmd)
+        pre = getattr(self.dispatcher, "preflight", None)
+        if d.action == "allow" and pre is not None:
+            d = await pre(cmd)
         if d.action == "deny":
             notes.append(f"Atlandı ({cmd.verb}): {d.reason}.")
             steps.append((cmd, StepResult(False, d.reason)))
@@ -100,6 +103,9 @@ class Pipeline:
         else:
             res = await self.dispatcher.run(cmd)
         steps.append((cmd, res))
+        if res.abort:
+            notes.append("Acil durdurma.")
+            return "stopped"
         if self._stop.is_set():
             return "stopped"
         if not res.ok:

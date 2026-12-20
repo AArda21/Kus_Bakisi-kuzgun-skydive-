@@ -14,6 +14,7 @@ from .planner import PlanCache, Planner
 from .providers import build_chain, build_vision_chain
 from .vision import VisionFallback, default_screenshot
 from .router import route
+from .executors.native import NativeExecutor, WindowsBackend
 from .spotify import SpotifyAuth, SpotifyClient, SpotifyExecutor, TokenStore
 from .state import StateWatcher
 
@@ -27,12 +28,20 @@ class KusBakisi:
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "KusBakisi"
         planner = Planner(build_chain(self.settings), PlanCache(base / "plans.json"))
         vision = VisionFallback(build_vision_chain(self.settings), enabled=self.settings.vision_enabled)
+        self.native = self._make_native()
         cid, port = self.settings.spotify_client_id, self.settings.spotify_port
         self.spotify = SpotifyExecutor(
             (lambda: SpotifyClient(SpotifyAuth(cid, f"http://127.0.0.1:{port}/callback", TokenStore(), port=port)))
             if cid else None)
-        self.pipeline = Pipeline(route, planner, Dispatcher(self.chrome, self.windows, self.spotify), self.watcher, on_event,
+        self.pipeline = Pipeline(route, planner, Dispatcher(self.chrome, self.windows, self.spotify, self.native), self.watcher, on_event,
                                  vision=vision, screenshot_fn=default_screenshot)
+
+    @staticmethod
+    def _make_native():
+        try:
+            return NativeExecutor(WindowsBackend())
+        except Exception:  # noqa: BLE001 - Windows dışı ya da pyautogui yok
+            return None
 
     async def default_confirm(self, reason: str) -> bool:
         return False  # onay verecek bir arayüz yoksa riskli adım çalışmaz

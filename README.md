@@ -42,3 +42,10 @@ Parola/kart yazılmaz. Chrome dışı uygulamalarda yalnızca açma ve kısayol 
 
 ## Test
 `pytest` (Linux ve Windows'ta çalışır, tarayıcı/mikrofon gerektirmez).
+
+## v0.2 eklentileri
+
+- **Gözlem döngüsü (`read`)**: model sayfayı okuyup bir sonraki adıma karar verir (en çok 8 tur / 20 adım). Sayfa metni, eğitimde kullanan sağlayıcıya (ücretsiz Gemini) gönderilmez.
+- **Spotify**: `.env`'ye `SPOTIFY_CLIENT_ID=...` yaz (developer.spotify.com/dashboard → uygulama oluştur, Redirect URI `http://127.0.0.1:8888/callback`). "Spotify'da tüm playlistlerimden karma playlist oluştur" → onay ister → ÖZEL playlist açar. İlk kullanımda tarayıcıda izin sayfası açılır. Spotify geliştirici modunda 403 verirse bunu bana bildir.
+- **Fare/klavye**: `tıkla`, `çift tıkla`, `sağ tıkla`, `yaz <metin>`, `<ad> düğmesine tıkla` (UI Automation), `<ad> penceresine geç`; planlayıcı ayrıca `click_at x y`, `drag`, `wheel`, `list_controls` kullanır. Parola alanına yazmaz; riskli adlı öğeye tıklamadan önce sorar; fareyi ekran köşesine götürmek her şeyi durdurur. "yaz ..." cümlesinde virgül/"sonra" metni böler.
+- Windows'ta elle doğrulanacaklar: UIA (`IUIA().iuia` çağrıları), SendInput ile Türkçe karakter, fare köşesi acil durdurma, READ_JS gerçek Chrome'da, Spotify girişi.

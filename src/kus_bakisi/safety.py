@@ -22,12 +22,20 @@ _DENIED_APPS = {"cmd", "powershell", "pwsh", "regedit", "wt", "terminal", "conho
 _SECRET_WORDS = ("parola", "şifre", "sifre", "password", "pin")
 _CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
 _TCKN = re.compile(r"(?<!\d)[1-9]\d{10}(?!\d)")
+_COORD_VERBS = ("mouse_move", "click_at", "double_click_at", "right_click_at")
+_COORD = re.compile(r"^(here|\d{1,5} \d{1,5})$")
+_DRAG = re.compile(r"^\d{1,5} \d{1,5} \d{1,5} \d{1,5}$")
+_WHEEL = re.compile(r"^(up|down)( \d{1,2})?$")
 _SCHEME = re.compile(r"^([a-z][a-z0-9+.-]*):", re.I)
+
+
+def is_risky_name(name: str) -> bool:
+    return any(tok.startswith(_RISKY_STEMS) for tok in normalize(name).split())
 
 
 def check(cmd: Command) -> Decision:
     arg = cmd.arg
-    if cmd.verb == "click":
+    if cmd.verb in ("click", "click_name"):
         for tok in normalize(arg).split():
             if tok.startswith(_RISKY_STEMS):
                 return Decision("confirm", f"'{arg}' geri alınamayan bir işlem olabilir")
@@ -43,7 +51,16 @@ def check(cmd: Command) -> Decision:
     elif cmd.verb == "key":
         if arg.lower().replace(" ", "") in _DANGEROUS_KEYS:
             return Decision("confirm", f"tehlikeli kısayol: {arg}")
-    elif cmd.verb == "type":
+    elif cmd.verb in _COORD_VERBS:
+        if not _COORD.match(arg.strip()):
+            return Decision("deny", "koordinat 'x y' biçiminde olmalı")
+    elif cmd.verb == "drag":
+        if not _DRAG.match(arg.strip()):
+            return Decision("deny", "drag x1 y1 x2 y2 biçiminde olmalı")
+    elif cmd.verb == "wheel":
+        if not _WHEEL.match(arg.strip()):
+            return Decision("deny", "wheel up|down [adet] biçiminde olmalı")
+    elif cmd.verb in ("type", "type_native"):
         if _CARD.search(arg) or _TCKN.search(arg):
             return Decision("deny", "kart/kimlik numarası yazılmaz")
         first = normalize(arg).split()[:1]

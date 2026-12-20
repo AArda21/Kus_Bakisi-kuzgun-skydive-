@@ -34,7 +34,7 @@ APPS = {
     "chrome": "chrome",
 }
 ORDINALS = {"ilk": 1, "birinci": 1, "ikinci": 2, "üçüncü": 3, "dördüncü": 4, "beşinci": 5}
-_SPLIT = re.compile(r"[,;]| daha sonra | ve sonra | sonra | ardından ")
+_SPLIT = re.compile(r"[,;]| daha sonra | ve sonra | sonra | ardından ", re.I)
 _LEAD = ("sonra ", "ve ", "ardından ", "daha sonra ")
 _STOP = {"dur", "iptal", "bırak", "stop", "vazgeç"}
 
@@ -60,6 +60,16 @@ def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | No
         return None
     if norm in {"sekmeyi kapat", "sekme kapat", "sekmeyi kapa", "bu sekmeyi kapat"}:
         return Command("close_tab"), last_site
+    if norm in {"tıkla", "buraya tıkla", "tıklasana"}:
+        return Command("click_at", "here"), last_site
+    if norm in {"çift tıkla", "çift tıklasana", "iki kere tıkla"}:
+        return Command("double_click_at", "here"), last_site
+    if norm in {"sağ tıkla", "sağ tık"}:
+        return Command("right_click_at", "here"), last_site
+    if len(toks) >= 3 and toks[-1] in {"tıkla", "bas"} and toks[-2].startswith("düğme"):
+        return Command("click_name", " ".join(toks[:-2])), last_site
+    if len(toks) >= 3 and toks[-1] in {"geç", "geçsene"} and toks[-2].startswith("pencere"):
+        return Command("focus_window", " ".join(toks[:-2])), last_site
     if "kaydır" in toks:
         return Command("scroll", "up" if "yukarı" in toks else "down"), last_site
     if toks[-1] in OPEN_VERBS and len(toks) >= 2:
@@ -84,11 +94,16 @@ def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | No
 
 
 def route(text: str) -> list[Command] | None:
-    clauses = [c for c in _SPLIT.split(tr_lower(text)) if c and c.strip()]
+    clauses = [c for c in _SPLIT.split(text) if c and c.strip()]
     cmds: list[Command] = []
     last_site: str | None = None
     for raw in clauses:
-        norm = normalize(raw)
+        norm = normalize(tr_lower(raw))
+        if norm.startswith("yaz ") and len(norm) > 4:   # yazılacak metin büyük/küçük harfiyle aynen kalır
+            body = raw.strip()[3:].strip()
+            if body:
+                cmds.append(Command("type_native", body))
+                continue
         for lead in _LEAD:
             if norm.startswith(lead):
                 norm = norm[len(lead):]

@@ -1,0 +1,251 @@
+import pytest
+
+from kus_bakisi.commands import Command, parse_line
+from kus_bakisi.executors import Dispatcher, StepResult
+from kus_bakisi.executors.native import ElementInfo, FailSafeAbort, NativeExecutor, move_duration
+from kus_bakisi.pipeline import Pipeline
+from kus_bakisi.router import route
+from kus_bakisi.safety import Decision, check
+from kus_bakisi.state import ScreenState
+
+
+class FakeBackend:
+    def __init__(self):
+        self.calls = []
+        self.pos = (50, 60)
+        self.under = None          # imlecin altındaki öğe
+        self.focused = ElementInfo("Arama kutusu")
+        self.controls = {"Tamam": (300, 400)}
+        self.fail_safe = False
+        self.windows = {"not defteri"}
+
+    def screen_size(self):
+        return (1920, 1080)
+
+    def position(self):
+        return self.pos
+
+    def move(self, x, y, duration):
+        if self.fail_safe:
+            raise FailSafeAbort()
+        self.calls.append(("move", x, y))
+        self.pos = (x, y)
+
+    def click(self, button, clicks):
+        self.calls.append(("click", button, clicks))
+
+    def write(self, text):
+        self.calls.append(("write", text))
+
+    def element_at(self, x, y):
+        return self.under
+
+    def focused_element(self):
+        return self.focused
+
+    def find_control(self, name):
+        return self.controls.get(name)
+
+    def focus_window(self, part):
+        return part.lower() in self.windows
+
+    def drag(self, x1, y1, x2, y2, duration):
+        self.calls.append(("drag", x1, y1, x2, y2))
+
+    def wheel(self, clicks):
+        self.calls.append(("wheel", clicks))
+
+    def list_controls(self):
+        return ["Button | Tamam", "Edit | Arama kutusu"]
+
+
+def mk():
+    b = FakeBackend()
+    return NativeExecutor(b), b
+
+
+def test_move_duration_bounds():
+    assert 0 < move_duration(0) <= move_duration(500) <= move_duration(10**6) <= 0.4
+
+
+async def test_click_at_moves_then_clicks():
+    ex, b = mk()
+    r = await ex.run(Command("click_at", "100 200"))
+    assert r.ok and b.calls == [("move", 100, 200), ("click", "left", 1)]
+
+
+async def test_double_right_and_here():
+    ex, b = mk()
+    await ex.run(Command("double_click_at", "10 20"))
+    await ex.run(Command("right_click_at", "here"))
+    await ex.run(Command("mouse_move", "5 6"))
+    assert b.calls == [("move", 10, 20), ("click", "left", 2), ("click", "right", 1), ("move", 5, 6)]
+
+
+@pytest.mark.parametrize("arg", ["-1 5", "1920 10", "10 1080", "abc", "10", "1 2 3"])
+async def test_bad_or_offscreen_coordinates(arg):
+    ex, b = mk()
+    r = await ex.run(Command("click_at", arg))
+    assert not r.ok and b.calls == []
+
+
+async def test_type_native_keeps_turkish_chars():
+    ex, b = mk()
+    r = await ex.run(Command("type_native", "çğıöşü İĞÜŞÖÇ merhaba"))
+    assert r.ok and b.calls == [("write", "çğıöşü İĞÜŞÖÇ merhaba")]
+
+
+async def test_failsafe_aborts():
+    ex, b = mk()
+    b.fail_safe = True
+    r = await ex.run(Command("click_at", "10 10"))
+    assert not r.ok and r.abort
+
+
+async def test_click_name_found_and_missing():
+    ex, b = mk()
+    assert (await ex.run(Command("click_name", "Tamam"))).ok
+    assert b.calls == [("move", 300, 400), ("click", "left", 1)]
+    r = await ex.run(Command("click_name", "Yok"))
+    assert not r.ok and "bulunamadı" in r.detail
+
+
+async def test_list_controls_and_focus_window():
+    ex, b = mk()
+    r = await ex.run(Command("list_controls"))
+    assert r.ok and "Edit | Arama kutusu" in r.observation
+    assert (await ex.run(Command("focus_window", "Not Defteri"))).ok
+    assert not (await ex.run(Command("focus_window", "yok"))).ok
+
+
+async def test_preflight_type_native():
+    ex, b = mk()
+    assert (await ex.preflight(Command("type_native", "merhaba"))).action == "allow"
+    b.focused = ElementInfo("Parola", is_password=True)
+    assert (await ex.preflight(Command("type_native", "merhaba"))).action == "deny"
+    b.focused = None
+    assert (await ex.preflight(Command("type_native", "merhaba"))).action == "confirm"
+
+
+async def test_preflight_click_under_cursor():
+    ex, b = mk()
+    assert (await ex.preflight(Command("click_at", "10 10"))).action == "allow"
+    b.under = ElementInfo("Satın al")
+    assert (await ex.preflight(Command("click_at", "10 10"))).action == "confirm"
+    assert (await ex.preflight(Command("click_at", "here"))).action == "confirm"
+    assert (await ex.preflight(Command("mouse_move", "10 10"))).action == "allow"
+
+
+async def test_preflight_click_name_resolves_to_point():
+    ex, b = mk()
+    b.controls["Sil"] = (5, 5)
+    assert (await ex.preflight(Command("click_name", "Tamam"))).action == "allow"
+    b.under = ElementInfo("Sil")
+    assert (await ex.preflight(Command("click_name", "Sil"))).action == "confirm"
+
+
+def test_safety_rules():
+    assert check(Command("type_native", "4111 1111 1111 1111")).action == "deny"
+    assert check(Command("type_native", "parola 1234")).action == "deny"
+    assert check(Command("type_native", "selam")).action == "allow"
+    assert check(Command("click_name", "Sil")).action == "confirm"
+    assert check(Command("click_name", "Tamam")).action == "allow"
+    assert check(Command("click_at", "abc")).action == "deny"
+    assert check(Command("click_at", "10 20")).action == "allow"
+    assert check(Command("focus_window", "cmd")).action == "allow"
+
+
+def test_parse_native_verbs():
+    assert parse_line("click_at 10 20") == Command("click_at", "10 20")
+    assert parse_line("list_controls") == Command("list_controls", "")
+    assert parse_line("type_native merhaba") == Command("type_native", "merhaba")
+
+
+def test_router_native():
+    assert route("tıkla") == [Command("click_at", "here")]
+    assert route("çift tıkla") == [Command("double_click_at", "here")]
+    assert route("sağ tıkla") == [Command("right_click_at", "here")]
+    assert route("yaz Merhaba Dünya") == [Command("type_native", "Merhaba Dünya")]
+    assert route("not defteri penceresine geç") == [Command("focus_window", "not defteri")]
+    assert route("Tamam düğmesine tıkla") == [Command("click_name", "tamam")]
+
+
+class Rec:
+    def __init__(self):
+        self.calls = []
+
+    async def run(self, cmd):
+        self.calls.append(cmd)
+        return StepResult(True)
+
+
+async def test_dispatcher_native_routing_and_preflight():
+    ex, b = mk()
+    d = Dispatcher(Rec(), Rec(), None, ex)
+    assert (await d.run(Command("click_at", "1 1"))).ok and b.calls
+    assert (await d.preflight(Command("open", "https://a.com"))).action == "allow"
+    b.focused = ElementInfo("x", is_password=True)
+    assert (await d.preflight(Command("type_native", "a"))).action == "deny"
+    assert not (await Dispatcher(Rec(), Rec()).run(Command("click_at", "1 1"))).ok
+
+
+class FW:
+    def snapshot(self):
+        return ScreenState([], [])
+
+
+class AbortDisp:
+    def __init__(self, pre=None):
+        self.ran, self.pre = [], pre
+
+    async def preflight(self, cmd):
+        return self.pre or Decision("allow")
+
+    async def run(self, cmd):
+        self.ran.append(cmd)
+        return StepResult(False, "acil", abort=cmd.verb == "click_at")
+
+
+async def yes(_):
+    return True
+
+
+async def test_pipeline_abort_stops_everything():
+    d = AbortDisp()
+    p = Pipeline(lambda t: [Command("click_at", "1 1"), Command("type_native", "x")], None, d, FW())
+    r = await p.handle_text("bir şey yap bakalım", yes)
+    assert [c.verb for c in d.ran] == ["click_at"] and r.stopped
+
+
+async def test_pipeline_preflight_deny_skips_and_confirm_asks():
+    d = AbortDisp(Decision("deny", "parola alanı"))
+    p = Pipeline(lambda t: [Command("type_native", "x")], None, d, FW())
+    r = await p.handle_text("bir şey yap bakalım", yes)
+    assert d.ran == [] and "parola" in r.message
+    asked = []
+
+    async def ask(reason):
+        asked.append(reason)
+        return False
+    d2 = AbortDisp(Decision("confirm", "alan okunamadı"))
+    p2 = Pipeline(lambda t: [Command("type_native", "x")], None, d2, FW())
+    await p2.handle_text("bir şey yap bakalım", ask)
+    assert asked == ["alan okunamadı"] and d2.ran == []
+
+
+async def test_drag_and_wheel():
+    ex, b = mk()
+    assert (await ex.run(Command("drag", "10 20 300 400"))).ok
+    assert b.calls == [("move", 10, 20), ("drag", 10, 20, 300, 400)]
+    b.calls.clear()
+    assert (await ex.run(Command("wheel", "down 5"))).ok and (await ex.run(Command("wheel", "up"))).ok
+    assert b.calls == [("wheel", -5), ("wheel", 3)]
+    assert not (await ex.run(Command("drag", "10 20 5000 400"))).ok
+    assert not (await ex.run(Command("wheel", "sideways"))).ok
+
+
+def test_safety_drag_wheel():
+    assert check(Command("drag", "1 2 3 4")).action == "allow"
+    assert check(Command("drag", "1 2 3")).action == "deny"
+    assert check(Command("wheel", "down 3")).action == "allow"
+    assert check(Command("wheel", "x")).action == "deny"

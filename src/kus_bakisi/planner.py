@@ -26,6 +26,13 @@ close_tab             aktif sekmeyi kapat
 scroll up|down        kaydır
 wait <saniye>         en çok 5
 done                  bitti
+type_native <metin>   odaktaki kutuya gerçek klavyeyle yaz (Türkçe karakter sorunsuz)
+click_name <ad>       ekrandaki düğme/öğeyi adıyla bul ve tıkla (Windows UI Automation)
+click_at <x> <y>      ekran pikseline tıkla (double_click_at, right_click_at, mouse_move aynı biçim)
+drag <x1> <y1> <x2> <y2>  sürükle-bırak
+wheel up|down [adet]  fare tekerleği (Chrome dışı uygulamalar için)
+focus_window <başlık> pencereyi öne getir
+list_controls         ekrandaki öğelerin adlarını sana geri verir
 spotify list|merge [ad]  Spotify playlistlerini listele / hepsinden karma özel playlist oluştur
 read                  sayfanın metnini ve görünen bağlantı/düğmeleri sana geri verir
 

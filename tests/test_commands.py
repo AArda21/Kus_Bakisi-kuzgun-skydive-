@@ -26,6 +26,6 @@ def test_wait_capped():
 
 @pytest.mark.parametrize("verb", sorted(VERBS))
 def test_roundtrip(verb):
-    arg = {"wait": "2", "scroll": "down", "click_nth": "1"}.get(verb, "" if verb in ("close_tab", "done", "read") else "x y")
+    arg = {"wait": "2", "scroll": "down", "click_nth": "1"}.get(verb, "" if verb in ("close_tab", "done", "read", "list_controls") else "x y")
     c = Command(verb, arg)
     assert parse_line(format_command(c)) == c
