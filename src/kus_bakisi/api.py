@@ -1,6 +1,7 @@
 """Kuzgun AI'nin çağıracağı tek yüzey."""
 from __future__ import annotations
 
+import asyncio
 import os
 from pathlib import Path
 from typing import Callable
@@ -20,7 +21,12 @@ from .state import StateWatcher
 
 
 class KusBakisi:
+    """Tek asyncio döngüsü için Kuzgun istemcisi. Ayrıntılar docs/KUZGUN.md içinde."""
+
     def __init__(self, settings: Settings | None = None, on_event: Callable[[str, str], None] | None = None):
+        self._started = False
+        self._closed = False
+        self._loop: asyncio.AbstractEventLoop | None = None
         self.settings = settings or load_settings()
         self.chrome = ChromeExecutor(self.settings)
         self.windows = WindowsExecutor()
@@ -46,18 +52,52 @@ class KusBakisi:
     async def default_confirm(self, reason: str) -> bool:
         return False  # onay verecek bir arayüz yoksa riskli adım çalışmaz
 
+    async def __aenter__(self) -> KusBakisi:
+        await self.start()
+        return self
+
+    async def __aexit__(self, *exc) -> None:
+        await self.close()
+
     async def start(self) -> None:
+        if self._started:
+            return
+        self._loop = asyncio.get_running_loop()
+        self._closed = False
         try:
             await self.chrome.connect()
         except Exception:
             pass  # ilk komutta yeniden denenir
         await self.watcher.start()
+        self._started = True
 
-    async def handle_text(self, text: str, confirm: Confirm | None = None) -> RunReport:
-        return await self.pipeline.handle_text(text, confirm or self.default_confirm)
+    async def handle_text(self, text: str, confirm: Confirm | None = None, *, read_only: bool = False) -> RunReport:
+        """Son STT metnini işle. Onay geri çağrısı verilmezse riskli adım reddedilir."""
+        self._loop = asyncio.get_running_loop()
+        if self._closed:
+            return RunReport(message="Önce start çağrılmalı.", status="failed")
+        return await self.pipeline.handle_text(text, confirm or self.default_confirm, read_only=read_only)
 
     def stop(self) -> None:
-        self.pipeline.stop()
+        """Ses iş parçacığından da çağrılabilir."""
+        if self._loop is None or not self._loop.is_running():
+            return
+        try:
+            current = asyncio.get_running_loop()
+        except RuntimeError:
+            current = None
+        if current is self._loop:
+            self.pipeline.stop()
+        else:
+            self._loop.call_soon_threadsafe(self.pipeline.stop)
 
     async def close(self) -> None:
-        await self.watcher.stop()
+        if self._closed:
+            return
+        self._closed = True
+        self._started = False
+        await self.pipeline.cancel_and_wait()
+        try:
+            await self.watcher.stop()
+        finally:
+            await self.chrome.disconnect()

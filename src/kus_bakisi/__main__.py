@@ -49,6 +49,8 @@ def main() -> None:
         except Exception as e:  # noqa: BLE001 - kullanıcıya şeritte göster
             strip.set("error", str(e))
             print("HATA:", e)
+        finally:
+            await app.close()
 
     threading.Thread(target=lambda: asyncio.run(run()), daemon=True).start()
     strip.run()

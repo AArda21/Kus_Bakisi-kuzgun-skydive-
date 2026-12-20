@@ -72,6 +72,7 @@ class RunReport:
     source: Literal["router", "planner", "none"] = "none"
     stopped: bool = False
     message: str = ""
+    status: Literal["ok", "failed", "stopped", "denied", "declined", "noop", "busy"] = "noop"
 
 
 class Pipeline:
@@ -88,6 +89,12 @@ class Pipeline:
         if self._active is not None and self._active is not asyncio.current_task():
             self._active.cancel()
 
+    async def cancel_and_wait(self) -> None:
+        task = self._active
+        self.stop()
+        if task and task is not asyncio.current_task():
+            await asyncio.gather(task, return_exceptions=True)
+
     async def _watch_corner(self, native) -> None:
         while not self._stop.is_set():
             await asyncio.sleep(.05)
@@ -103,19 +110,19 @@ class Pipeline:
         if self._on_event:
             self._on_event(state, text)
 
-    async def handle_text(self, text: str, confirm: Confirm) -> RunReport:
+    async def handle_text(self, text: str, confirm: Confirm, *, read_only: bool = False) -> RunReport:
         if is_stop_word(text):
             self.stop()
             self._emit("idle", "Durduruldu")
-            return RunReport(source="none", stopped=True, message="Durduruldu")
+            return RunReport(source="none", stopped=True, message="Durduruldu", status="stopped")
         if is_noise(text):
             return RunReport()
         reason = secret_reason(text)
         if reason:
             self._emit("idle", reason)
-            return RunReport(message=reason)
+            return RunReport(message=reason, status="denied")
         if self._active is not None:
-            return RunReport(message="Bir işlem sürüyor. Önce dur diyebilirsiniz.")
+            return RunReport(message="Bir işlem sürüyor. Önce dur diyebilirsiniz.", status="busy")
         self._stop.clear()
         self._task = text
         steps: list[tuple[Command, StepResult]] = []
@@ -124,9 +131,9 @@ class Pipeline:
         guard = None
         if hasattr(native, "at_corner"):
             if native.at_corner():
-                return RunReport(stopped=True, message="Durduruldu")
+                return RunReport(stopped=True, message="Durduruldu", status="stopped")
             guard = asyncio.create_task(self._watch_corner(native))
-        self._active = asyncio.create_task(self._execute(text, confirm, steps, notes))
+        self._active = asyncio.create_task(self._execute(text, confirm, steps, notes, read_only))
         try:
             source, outcome = await self._active
         except asyncio.CancelledError:
@@ -148,12 +155,20 @@ class Pipeline:
         else:
             message = "Tamam" if outcome in ("ok", "done") else "Başarısız"
         self._emit("idle", message)
-        return RunReport(steps, source, stopped, message)
+        if stopped:
+            status = "stopped"
+        elif outcome in ("ok", "done"):
+            status = "ok"
+        elif outcome in ("denied", "declined"):
+            status = outcome
+        else:
+            status = "failed"
+        return RunReport(steps, source, stopped, message, status)
 
-    async def _execute(self, text, confirm, steps, notes):
-        self._read_only = is_read_only(text)
+    async def _execute(self, text, confirm, steps, notes, force_read_only):
+        self._read_only = force_read_only or is_read_only(text)
         cmds = self.router(text)
-        if self._read_only:
+        if self._read_only and not force_read_only:
             # Açıkça dikte edilen metin içindeki "oku" vb. yeni bir istek değildir.
             if cmds and cmds[-1].verb in {"notepad_write", "type_native", "clipboard_set"} and all(
                     c.verb in {"launch", "type_native", "notepad_write", "clipboard_set"} for c in cmds):
@@ -171,7 +186,9 @@ class Pipeline:
             return "none", "noise"
         else:
             source = "planner"
-            outcome = await self._plan(text, confirm, steps, notes)
+            if force_read_only and not is_read_only(text):
+                self._task = f"Salt okuma, oku ve yanıtla: {text}"
+            outcome = await self._plan(self._task, confirm, steps, notes)
         return source, outcome
 
     async def _step(self, cmd: Command, confirm: Confirm, steps, notes) -> str:

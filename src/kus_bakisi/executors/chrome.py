@@ -140,6 +140,13 @@ class ChromeExecutor:
         await self._launch()
         self._adopt(await self._attach(port_ep), "separate")
 
+    async def disconnect(self) -> None:
+        """CDP istemcisini bırak. Kullanıcının tarayıcısını veya sekmelerini kapatma."""
+        pw, self._pw = self._pw, None
+        self._ctx = self._cur = self.mode = None
+        if pw is not None:
+            await pw.stop()
+
     # --- komutlar ---
     async def _page(self):
         pages = self._ctx.pages

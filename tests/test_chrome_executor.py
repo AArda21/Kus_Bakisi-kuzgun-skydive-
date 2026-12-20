@@ -309,3 +309,11 @@ async def existing(page):
 def test_read_script_ignores_field_values():
     from kus_bakisi.executors.chrome import READ_JS
     assert "e.value" not in READ_JS and "password" in READ_JS
+
+
+async def test_disconnect_does_not_close_user_tabs():
+    ex, st = make()
+    await ex.connect()
+    ctx = st["ctxs"][0]
+    await ex.disconnect()
+    assert await ex.tabs() == [] and len(ctx.pages) == 1
