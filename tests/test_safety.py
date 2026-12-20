@@ -1,0 +1,55 @@
+import pytest
+from kus_bakisi.commands import Command
+from kus_bakisi.safety import check
+
+
+def act(verb, arg=""):
+    return check(Command(verb, arg)).action
+
+
+def test_plain_open_allowed():
+    assert act("open", "https://google.com") == "allow"
+
+
+@pytest.mark.parametrize("t", ["Satın al", "Ödeme yap", "Gönder", "Sil", "Hesabı sil", "Ayarlar", "İndir", "SATIN AL"])
+def test_risky_click_confirms(t):
+    d = check(Command("click", t))
+    assert d.action == "confirm" and d.reason
+
+
+def test_safe_click_allowed():
+    assert act("click", "Giriş yap") == "allow"
+    assert act("click", "Devam") == "allow"
+
+
+@pytest.mark.parametrize("u", ["https://x.com/a.exe", "https://x.com/setup.MSI", "https://x.com/a.zip", "chrome://settings", "chrome://settings/passwords"])
+def test_download_and_settings_confirm(u):
+    assert act("open", u) == "confirm"
+
+
+@pytest.mark.parametrize("k", ["ctrl+shift+delete", "alt+f4", "Ctrl+Shift+Delete"])
+def test_dangerous_keys_confirm(k):
+    assert act("key", k) == "confirm"
+
+
+def test_normal_key_allowed():
+    assert act("key", "ctrl+t") == "allow"
+
+
+@pytest.mark.parametrize("t", ["4111 1111 1111 1111", "4111-1111-1111-1111", "5500000000000004", "parola 12345", "Şifre: abc", "password hunter2"])
+def test_type_secret_denied(t):
+    assert act("type", t) == "deny"
+
+
+def test_type_normal_allowed():
+    assert act("type", "merhaba dünya") == "allow"
+    assert act("type", "2026") == "allow"
+
+
+@pytest.mark.parametrize("a", ["cmd", "powershell", "regedit", "PowerShell"])
+def test_dangerous_launch_denied(a):
+    assert act("launch", a) == "deny"
+
+
+def test_calc_launch_allowed():
+    assert act("launch", "calc") == "allow"
