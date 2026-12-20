@@ -47,7 +47,16 @@ internal class LocalTree(private val service: KusService) {
         }
     }.getOrDefault(false)
 
-    private fun scan(): Pair<Frame, Map<String, Node>>? {
+    fun forward(expected: Frame): Boolean = runCatching {
+        val lists = mutableListOf<Node>()
+        if (scan(lists)?.first != expected) return false
+        val list = lists.singleOrNull() ?: return false
+        if (!list.refresh() || !list.isEnabled || !list.isVisibleToUser || protected(list) ||
+            list.windowId != expected.window || list.packageName?.toString() != expected.app) return false
+        list.performAction(Node.ACTION_SCROLL_FORWARD)
+    }.getOrDefault(false)
+
+    private fun scan(lists: MutableList<Node>? = null): Pair<Frame, Map<String, Node>>? {
         val root = service.rootInActiveWindow ?: return null
         val pkg = root.packageName?.toString() ?: return null
         if (Apps.blocked(pkg) || service.getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked) return null
@@ -63,6 +72,8 @@ internal class LocalTree(private val service: KusService) {
                 owner?.blocked = true
                 return
             }
+            if (lists != null && n.isScrollable && !n.isEditable &&
+                n.actionList.any { it.id == Node.ACTION_SCROLL_FORWARD }) lists.add(n)
             val description = n.contentDescription?.toString().orEmpty()
             if (Safety.secretReason(description).isNotEmpty()) { owner?.blocked = true; return }
             val raw = if (n.isShowingHintText) "" else n.text?.toString().orEmpty()

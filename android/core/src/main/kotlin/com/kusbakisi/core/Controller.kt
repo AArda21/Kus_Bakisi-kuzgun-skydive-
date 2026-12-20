@@ -80,8 +80,9 @@ class Controller(
         val cmds = planned ?: router.hint(text)?.let { listOf(it) }
         if (cmds.isNullOrEmpty()) { say("Hangi uygulamada ne yapayım?"); return }
         if (cmds.size > MAX_STEPS) { say("Adım sınırı aşıldı."); return }
+        var extraSteps = MAX_STEPS - cmds.size
         val screen = (platform as? ScreenPort)?.let {
-            ScreenFlow(it, choices, sleep, { reason -> approve(reason, ticket) }) { generation == ticket }
+            ScreenFlow(it, choices, sleep, { reason -> approve(reason, ticket) }, { extraSteps-- > 0 }) { generation == ticket }
         }
         for (c in cmds) {
             if (local == null && c.verb !in LlmPlanner.VERBS) { say("Yapılamaz. İzin verilmeyen model adımı."); return }
@@ -124,7 +125,7 @@ class Controller(
         if (d.action == Action.DENY) { say("Yapılamaz: ${d.reason}"); return false }
         if (screen != null && cmd.verb in ScreenFlow.verbs) {
             val result = screen.run(cmd)
-            if (!result.ok && ticket == generation) say(result.detail)
+            if (result.detail.isNotBlank() && ticket == generation) say(result.detail)
             return result.ok
         }
         if (d.action == Action.CONFIRM) {

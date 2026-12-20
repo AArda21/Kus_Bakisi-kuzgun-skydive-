@@ -52,6 +52,7 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
     override fun intervalSeconds() = app.prefs.getInt("interval", 12)
     override fun progress() = KusService.instance?.progress()
     override suspend fun advance() = KusService.instance?.swipe("up") == true
+    override fun pageForward(expected: Frame) = KusService.instance?.tree?.forward(expected) == true
     override fun snapshot() = KusService.instance?.tree?.snapshot()
     override fun perform(expected: Frame, item: Item, text: String?) =
         KusService.instance?.tree?.perform(expected, item, text) == true

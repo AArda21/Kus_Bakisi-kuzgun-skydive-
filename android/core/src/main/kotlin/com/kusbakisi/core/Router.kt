@@ -127,6 +127,8 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         }
         val out = mutableListOf<Command>()
         for (part in raw.split(SPLIT_PUNCT)) {
+            val seek = ScreenLanguage.search(LEAD.replace(Text.normalize(part), ""))
+            if (seek != null) { out += seek; continue }
             for (piece0 in Text.normalize(part).split(SPLIT_WORDS)) {
                 val piece = LEAD.replace(piece0, "")
                 if (piece.isBlank()) continue

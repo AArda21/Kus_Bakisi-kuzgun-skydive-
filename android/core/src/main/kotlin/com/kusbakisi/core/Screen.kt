@@ -13,6 +13,7 @@ interface ScreenPort {
     fun snapshot(): Frame?
     /** Android köprüsü pencereyi ve düğümü eylemden hemen önce yeniden doğrular. */
     fun perform(expected: Frame, item: Item, text: String? = null): Boolean
+    fun pageForward(expected: Frame): Boolean = false
     suspend fun swipeIn(frame: Frame, next: Boolean): Boolean = false
     fun showLocal(text: String)
 }
@@ -31,6 +32,14 @@ object Apps {
 internal object ScreenLanguage {
     private val rank = listOf("ilk", "ikinci", "ucuncu", "dorduncu", "besinci", "altinci", "yedinci", "sekizinci", "dokuzuncu", "onuncu")
     private val ordinal = Regex("""(\w+) (videoyu|video|sonucu|ogeyi|dugmeyi|secenegi) (ac|sec|oynat|tikla)""")
+
+    private val find = Regex("""(?:bu sayfada|listede|ekranda) (.+?)(?: yazisini| ogesini)? bul""")
+    private val findClick = Regex("""(?:bu sayfada |listede |ekranda )?(.+?) (?:yazisini|ogesini|dugmesini) bul ve tikla""")
+    fun search(text: String): Command? {
+        val n = Text.fold(text)
+        findClick.matchEntire(n)?.let { return Command("find_click", it.groupValues[1]) }
+        return find.matchEntire(n)?.let { Command("find_local", it.groupValues[1]) }
+    }
 
     fun parse(n: String): Command? {
         val s = Text.fold(n)
@@ -58,6 +67,7 @@ internal class ScreenFlow(
     private val choices: ScreenChoices,
     private val pause: suspend (Long) -> Unit,
     private val approve: suspend (String) -> Boolean,
+    private val extraStep: () -> Boolean,
     private val active: () -> Boolean
 ) {
     private var remaining = 8
@@ -66,7 +76,7 @@ internal class ScreenFlow(
     private val changed = StepResult(false, "Ekran değişti. İşlem durdu.")
 
     companion object {
-        val verbs = setOf("choices", "choose", "zone", "pick", "read", "settings", "click_text", "type", "app_action", "ask_app", "send_message")
+        val verbs = setOf("find_local", "find_click", "choices", "choose", "zone", "pick", "read", "settings", "click_text", "type", "app_action", "ask_app", "send_message")
     }
 
     private suspend fun find(select: (Frame) -> Item?): Pair<Frame, Item>? {
@@ -141,6 +151,7 @@ internal class ScreenFlow(
             ?: return missing
         if (labels.any { it in Text.fold(target.second.label) }) return act(target, Command("settings"))
         expectedApp = target.first.app
+        if (!extraStep()) return missing
         val opened = act(target, Command("click_text", target.second.label))
         if (!opened.ok) return opened
         val done = find { it.button(labels) } ?: return missing
@@ -151,6 +162,7 @@ internal class ScreenFlow(
         expectedApp = Apps.packages.getValue(cmd.arg.substringBefore(" "))
         val text = cmd.arg.substringAfter(" ")
         val field = find { f -> f.items.singleOrNull { it.editable && it.focused && it.draft.isBlank() } } ?: return missing
+        if (!extraStep()) return missing
         val typed = act(field, cmd, text)
         if (!typed.ok) return typed
         val target = find { frame ->
@@ -175,6 +187,7 @@ internal class ScreenFlow(
         val target = find { f -> f.button(names) ?: if (action == "tab") f.button(setOf("more options", "diger secenekler", "menu")) else null }
             ?: return missing
         if (action == "tab" && names.none { it in Text.fold(target.second.label) }) {
+            if (!extraStep()) return missing
             val menu = act(target, cmd)
             if (!menu.ok) return menu
             return act(find { it.button(names) } ?: return missing, cmd)
@@ -182,7 +195,38 @@ internal class ScreenFlow(
         return act(target, cmd)
     }
 
+    /** Listedeki kaydırılabilir alanı kullanır. Aynı sayfada veya iki eşleşmede eylem tekrarlanmaz. */
+    private suspend fun seek(cmd: Command): StepResult {
+        val wanted = Text.fold(cmd.arg)
+        val seen = mutableSetOf<Frame>()
+        var first: Frame? = null
+        while (active() && remaining > 0) {
+            remaining--
+            val frame = screen.snapshot() ?: return missing
+            val initial = first ?: frame.also { first = it }
+            if (Apps.blocked(frame.app) || frame.app != initial.app || frame.window != initial.window ||
+                (expectedApp != null && expectedApp != frame.app)) return changed
+            if (!seen.add(frame)) return StepResult(false, "Listenin sonuna geldim. Hedef görünmüyor.")
+            val click = cmd.verb == "find_click"
+            val hits = frame.items.filter {
+                !it.editable && (!click || it.clickable) && Text.fold(it.label) == wanted &&
+                    Safety.secretReason(it.label).isEmpty() && it.kind != "message"
+            }
+            if (hits.size > 1) return StepResult(false, "Birden fazla eşleşme var. Düğmeleri numarala.")
+            val match = hits.singleOrNull()
+            if (match != null) {
+                if (click) return act(frame to match, cmd)
+                if (!active() || screen.snapshot() != frame) return changed
+                return StepResult(true, "Aradığın öğe ekranda.")
+            }
+            if (remaining == 0 || !extraStep() || !active() || !screen.pageForward(frame)) return missing
+            pause(350)
+        }
+        return missing
+    }
+
     suspend fun run(cmd: Command): StepResult {
+        if (cmd.verb == "find_local" || cmd.verb == "find_click") return seek(cmd)
         if (cmd.verb == "choices" || cmd.verb == "choose") {
             val frame = screen.snapshot() ?: return missing.also { choices.invalidate() }
             if (!active() || Apps.blocked(frame.app) || expectedApp?.let { it != frame.app } == true) return changed
