@@ -237,3 +237,63 @@ async def test_step_limit():
     p, _, disp = mk(planner)
     r = await p.handle_text("çok adımlı iş yap lütfen", yes)
     assert len(disp.ran) == 20 and "sınır" in r.message.lower()
+
+
+def visual(outputs, fail=()):
+    from kus_bakisi.providers import ProviderChain
+    from kus_bakisi.vision import VisionFallback
+
+    seen = []
+
+    class Model:
+        trains_on_data = False
+        name = "fake"
+
+        async def stream(self, system, user, image_png=None):
+            seen.append((user, image_png))
+            yield outputs[min(len(seen), len(outputs)) - 1]
+
+    async def capture():
+        return bytes([len(seen)])
+
+    class Desktop(FakeDispatcher):
+        async def run(self, cmd):
+            if cmd.verb == "list_controls":
+                return StepResult(True, observation=f"Button | Öğe {len(seen)}")
+            return await super().run(cmd)
+
+    disp = Desktop(fail=fail)
+    vision = VisionFallback(ProviderChain([Model()]), enabled=True)
+    return Pipeline(route, FakePlanner(), disp, FakeWatcher(), vision=vision, screenshot_fn=capture), disp, seen
+
+
+async def test_fresh_observation_for_each_decision():
+    p, d, seen = visual(["click_name Aç\nclick Sil", "done"])
+    report = await p.handle_text("ekrana bak", yes)
+    assert d.ran == [Command("click_name", "Aç")] and report.message == "Tamam"
+    assert [png for _, png in seen] == [b"\0", b"\1"]
+    assert "Öğe 1" in seen[1][0] and "click_name" in seen[1][0]
+
+
+async def test_visual_retry_budget():
+    p, d, seen = visual(["click_name Aç"], {"click_name"})
+    r = await p.handle_text("ekrana bak", yes)
+    assert len(seen) == len(d.ran) == 3 and "Öğe 2" in r.message and "Yapamadım" in r.message
+
+
+async def test_visual_no_retry_on_decline():
+    p, d, seen = visual(["click Sil"])
+    await p.handle_text("ekrana bak", no)
+    assert len(seen) == 1 and not d.ran
+
+
+async def test_visual_round_limit():
+    p, d, seen = visual(["click_name Aç"])
+    r = await p.handle_text("ekrana bak", yes)
+    assert len(seen) == len(d.ran) == 8 and "sınır" in r.message
+
+
+async def test_router_limit():
+    p, _, d = mk()
+    await p.handle_text(", ".join(["tıkla"] * 21), yes)
+    assert len(d.ran) == 20
