@@ -386,9 +386,17 @@ class Controller(
         var goal = goal0
         val steps = mutableListOf<String>()
         var last = ""; var repeats = 0
+        val complex = Agent.isComplex(goal0)
+        var verifies = 0; var acted = 0
+        var plan = ""
         agentRunning = true
         try {
-            for (i in 1..Agent.MAX_STEPS) {
+            if (complex) {
+                say("Karışık bir iş; önce planlıyorum, sonra adım adım yapıp kontrol edeceğim.")
+                plan = (try { model.completeDeep(Agent.PLAN_SYSTEM, goal0.take(600)) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }).orEmpty().take(700)
+                if (plan.isNotBlank()) sink("→ plan: " + plan.replace("\n", " "))
+            }
+            for (i in 1..(if (complex) Agent.MAX_STEPS_COMPLEX else Agent.MAX_STEPS)) {
                 if (stopped) { say("Durduruldu."); return true }
                 synchronized(corrections) { while (corrections.isNotEmpty()) goal += "\nDÜZELTME (kullanıcı sonradan ekledi): " + corrections.removeFirst() }
                 val frame = platform.screen().take(60).map { if (Safety.secretReason(it.label).isEmpty()) it else UiItem("(gizli)", it.role, it.zone, clickable = false) }
@@ -401,13 +409,24 @@ class Controller(
                         if (tag.isNotEmpty()) append("[").append(tag).append("] ")
                         append(it.label.take(70)).append("\n")
                     }
+                    if (plan.isNotBlank()) append("PLAN (sırayla; hangi adımda olduğunu YAPILANLAR'dan anla):\n").append(plan).append("\n")
                     append("YAPILANLAR:\n").append(steps.takeLast(8).joinToString("\n").ifEmpty { "(yok)" })
                     if (past.isNotEmpty()) append("\nKONUŞMA / BİLGİLER (bağlam):\n").append(past.takeLast(20).joinToString("\n"))
                 }
-                val out = try { model.complete(Agent.SYSTEM, user) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+                val out = try { if (complex) model.completeDeep(Agent.SYSTEM, user) else model.complete(Agent.SYSTEM, user) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
                 if (out == null) { if (i == 1) return false; say("Yapay zekâya ulaşamadım."); return true }
                 val cmd = Agent.parse(out) ?: run { if (i == 1) return false; say("Adım anlaşılamadı, durdum."); return true }
-                if (cmd.verb == "done") { val m = cmd.arg.ifEmpty { "Tamam." }; if (Safety.secretReason(m).isEmpty()) sayScreen(m); return true }
+                if (cmd.verb == "done") {
+                    // İş bittiyse son kez ekrandan kontrol et: gerçekten oldu mu?
+                    if (acted > 0 && verifies < 2) {
+                        verifies++; sink("→ kontrol ediyorum…")
+                        val vuser = "HEDEF: ${goal.take(600)}\nYAPILANLAR:\n${steps.takeLast(10).joinToString("\n")}\nEKRAN (veri):\n" + frame.joinToString("\n") { it.label.take(70) }
+                        val v = try { if (complex) model.completeDeep(Agent.VERIFY_SYSTEM, vuser) else model.complete(Agent.VERIFY_SYSTEM, vuser) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+                        val miss = v?.lines()?.firstOrNull { it.trim().startsWith("EKSİK", ignoreCase = true) || it.trim().startsWith("EKSIK", ignoreCase = true) }
+                        if (miss != null) { steps += "KONTROL: tamamlanmamış — " + miss.substringAfter(":", "").trim().take(160); last = ""; continue }
+                    }
+                    val m = cmd.arg.ifEmpty { "Tamam." }; if (Safety.secretReason(m).isEmpty()) sayScreen(m); return true
+                }
                 val key = "${cmd.verb} ${cmd.arg}"
                 repeats = if (key == last) repeats + 1 else 0; last = key
                 if (repeats >= 2) { say("Aynı adımı tekrarlıyorum, durdum."); return true }
@@ -419,9 +438,10 @@ class Controller(
                 if (cmd.verb == "autoswipe") return true
                 val slow = cmd.verb in setOf("open_app", "open_url", "search", "yt_search")
                 if (!platform.awaitSettled(if (slow) 4000 else 2500)) sleep(if (slow) 1800 else 700)
-                val changed = cmd.verb !in setOf("click_nth", "click_text", "scroll", "swipe", "nav") ||
+                if (ok && cmd.verb !in setOf("say", "wait", "screen_read", "mem_add")) acted++
+                val changed = cmd.verb !in setOf("click_nth", "click_text", "scroll", "swipe", "nav", "type") ||
                     platform.screen().joinToString("|") { it.label }.hashCode() != before
-                steps += "$key -> " + when { !ok -> "olmadı"; !changed -> "yapıldı ama ekran değişmedi"; else -> "tamam" }
+                steps += "$key -> " + when { !ok -> "olmadı"; !changed -> if (cmd.verb == "type") "yazıldı ama ekranda görünmedi, alanı kontrol et" else "yapıldı ama ekran değişmedi"; else -> "tamam" }
             }
             say("Adım sınırına ulaştım.")
             return true

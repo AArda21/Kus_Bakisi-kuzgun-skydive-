@@ -850,3 +850,21 @@ class InAppUiTest {
         assertEquals(Action.ALLOW, Safety.check(Command("open_app", "ayarlar")).action); assertEquals(Action.CONFIRM, Safety.check(Command("click_text", "Ayarları sil")).action)
     }
 }
+
+class VerifyAndPlanTest {
+    @Test fun complexGoalsPlanDeepAndAreVerifiedBeforeDone() = runBlocking {
+        val m = object : ChatModel { override val trainsOnData = false
+            val deep = mutableListOf<String>(); val acts = ArrayDeque<String>(listOf("open_app ayarlar", "done bitti", "click_nth 1", "done gerçekten bitti"))
+            val verdicts = ArrayDeque<String>(listOf("EKSİK: arama kutusuna tıklanmadı", "TAMAM")); var userPrompts = mutableListOf<String>()
+            override suspend fun complete(system: String, user: String): String? { userPrompts += user; return when { system.contains("kontrol ediyorsun") -> verdicts.removeFirstOrNull(); system.contains("böl") -> "1) ayarları aç 2) kutuya yaz"; else -> acts.removeFirstOrNull() } }
+            override suspend fun completeDeep(system: String, user: String): String? { deep += system.take(10); return complete(system, user) } }
+        val said = mutableListOf<String>(); val ran = mutableListOf<Command>()
+        val p = object : Platform { override suspend fun run(cmd: Command): StepResult { ran += cmd; return StepResult(true) }; override suspend fun screenTexts() = listOf("Ara", "Uygulamalar") }
+        val c = Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, { said += it }, sleep = {}, agentModel = m)
+        c.handle("ayarlara gir ardından ekrana bak arama kutusunu bul ve oraya uygulamalar yaz sonra geri gel")
+        assertTrue(m.deep.isNotEmpty()); assertTrue(m.userPrompts.any { it.contains("PLAN") && it.contains("ayarları aç") })
+        assertTrue(m.userPrompts.any { it.contains("KONTROL: tamamlanmamış") }); assertEquals("gerçekten bitti", said.last())
+        assertEquals(2, ran.size)
+    }
+    @Test fun complexDetection() { assertTrue(Agent.isComplex("ayarlara gir ardından ekrana bak arama kutusunu bul ve oraya yaz")); assertFalse(Agent.isComplex("bu kanalın en eski videosunu bul")) }
+}

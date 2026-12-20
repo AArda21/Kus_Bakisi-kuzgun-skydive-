@@ -255,6 +255,12 @@ class ClaudePlanner(private val chat: ChatModel) : Planner {
 class ChainChat(private val models: List<ChatModel>) : ChatModel {
     override val trainsOnData get() = models.any { it.trainsOnData }
     override fun ready() = models.any { it.ready() }
+    override suspend fun completeDeep(system: String, user: String): String? {
+        for (m in models) { if (!m.ready()) continue
+            val r = try { m.completeDeep(system, user) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            if (r != null) return r }
+        return null
+    }
     override suspend fun complete(system: String, user: String): String? {
         for (m in models) { if (!m.ready()) continue
             val r = try { m.complete(system, user) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
