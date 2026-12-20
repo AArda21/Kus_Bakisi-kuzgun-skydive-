@@ -72,7 +72,9 @@ class MainActivity : Activity() {
         super.onCreate(b)
         tts = TextToSpeech(this) { st -> if (st == TextToSpeech.SUCCESS) tts?.language = Locale("tr", "TR") }
         controller = Controller(router, PhonePlatform(applicationContext, router), PrefsNotes(this), scope, ::ask, ::say,
-            planner = LlmPlanner({ getSharedPreferences("kus", MODE_PRIVATE).getString("groq_key", "") ?: "" }))
+            planner = com.kusbakisi.core.ChainPlanner(listOf(
+                com.kusbakisi.core.GeminiPlanner({ getSharedPreferences("kus", MODE_PRIVATE).getString("gemini_key", "") ?: "" }),
+                LlmPlanner({ getSharedPreferences("kus", MODE_PRIVATE).getString("groq_key", "") ?: "" }))))
         setContentView(buildUi())
         val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (android.os.Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
@@ -103,7 +105,7 @@ class MainActivity : Activity() {
             setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         })
         root.addView(Button(this).apply {
-            text = "Yapay zekâ anahtarı (Groq, ücretsiz)"
+            text = "Yapay zekâ anahtarları (Gemini / Groq)"
             setOnClickListener { askKey() }
         })
         scroll = ScrollView(this)
@@ -125,15 +127,23 @@ class MainActivity : Activity() {
     }
 
     private fun askKey() {
-        val box = EditText(this).apply { hint = "gsk_… (console.groq.com'dan ücretsiz)"; setSingleLine(true) }
+        val sp = getSharedPreferences("kus", MODE_PRIVATE)
+        fun field(h: String, k: String) = EditText(this).apply { hint = h; setSingleLine(true); setText(if ((sp.getString(k, "") ?: "").isEmpty()) "" else "") }
+        val g = field("Gemini anahtarı (aistudio.google.com, ücretsiz)", "gemini_key")
+        val q = field("Groq anahtarı (console.groq.com, ücretsiz)", "groq_key")
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 0); addView(g); addView(q) }
         android.app.AlertDialog.Builder(this)
-            .setTitle("Groq API anahtarı")
-            .setMessage("Anlamadığım cümleleri çözmek için yalnızca söylediğin cümle Groq'a gider; ekran içeriği gitmez. Boş bırakıp kaydedersen anahtar silinir.")
+            .setTitle("Yapay zekâ anahtarları")
+            .setMessage("Anlamadığım cümleleri çözmek için yalnızca söylediğin cümle gider; ekran içeriği asla gitmez. Önce Gemini, olmazsa Groq denenir. Boş alan o anahtarı değiştirmez; silmek için tek boşluk yaz.")
             .setView(box)
             .setPositiveButton("Kaydet") { _, _ ->
-                val k = box.text.toString().trim()
-                getSharedPreferences("kus", MODE_PRIVATE).edit().putString("groq_key", k).apply()
-                say(if (k.isEmpty()) "Anahtar silindi." else "Anahtar kaydedildi.")
+                val e = sp.edit()
+                for ((f, k) in listOf(g to "gemini_key", q to "groq_key")) {
+                    val raw = f.text.toString()
+                    if (raw.isEmpty()) continue
+                    e.putString(k, raw.trim())
+                }
+                e.apply(); say("Kaydedildi.")
             }
             .setNegativeButton("Vazgeç", null).show()
     }

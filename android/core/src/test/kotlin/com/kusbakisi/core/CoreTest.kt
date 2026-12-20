@@ -243,4 +243,15 @@ class PlannerTest {
         c2.handle("şu bu o bunu şunu aç")
         assertTrue(p.ran.isEmpty()); assertTrue(said.last().contains("Yapılamaz"))
     }
+
+    @Test fun geminiAndChain() = runBlocking {
+        val j = """{"candidates":[{"content":{"parts":[{"text":"open_app whatsapp"}]}}]}"""
+        assertEquals("open_app whatsapp", GeminiPlanner.extractText(j))
+        val h = FakeHttp(j)
+        assertNull(GeminiPlanner({ "" }, h).plan("x")); assertEquals("", h.body)
+        assertEquals(listOf(Command("open_app", "whatsapp")), GeminiPlanner({ "K" }, h).plan("whatsapp bul"))
+        assertEquals("K", h.headers["x-goog-api-key"])
+        val chain = ChainPlanner(listOf(GeminiPlanner({ "" }, h), LlmPlanner({ "G" }, FakeHttp(resp("media pause")))))
+        assertEquals(listOf(Command("media", "pause")), chain.plan("dur şunu"))
+    }
 }
