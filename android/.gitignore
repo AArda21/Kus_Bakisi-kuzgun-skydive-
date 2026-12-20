@@ -5,3 +5,4 @@ local.properties
 *.keystore
 
 app/src/main/assets/vosk-*/
+app/src/main/assets/profile.txt

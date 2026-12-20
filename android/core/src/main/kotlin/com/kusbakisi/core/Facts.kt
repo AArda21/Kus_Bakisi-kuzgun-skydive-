@@ -21,3 +21,23 @@ class MemoryFacts : FactStore {
         val before = items.size; items.removeAll { Text.fold(it).contains(q) }; return before - items.size
     }
 }
+
+/** Kullanıcının kendini anlattığı metin ("beni tanı"): telefonda durur; yalnızca eğitimde veri kullanmayan modellere gider. */
+interface ProfileStore {
+    fun get(): String
+    /** Parola/kart/kimlik içeriyorsa ya da çok uzunsa false. */
+    fun set(text: String): Boolean
+    fun clear()
+}
+
+class MemoryProfile : ProfileStore {
+    private var t = ""
+    override fun get() = t
+    override fun set(text: String): Boolean {
+        val s = text.trim()
+        if (s.length > MAX || Safety.secretReason(s).isNotEmpty()) return false
+        t = s; return true
+    }
+    override fun clear() { t = "" }
+    companion object { const val MAX = 6000 }
+}

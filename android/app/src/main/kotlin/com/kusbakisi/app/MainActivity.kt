@@ -106,6 +106,24 @@ class PrefsProjects(private val ctx: Context) : com.kusbakisi.core.ProjectStore 
     }
 }
 
+/** "Beni tanı" metni: yalnızca telefonda; ilk açılışta (yoksa) assets/profile.txt içeri alınır. */
+class PrefsProfile(private val ctx: Context) : com.kusbakisi.core.ProfileStore {
+    private val sp = ctx.getSharedPreferences("kus_profile", Context.MODE_PRIVATE)
+    init {
+        if (!sp.contains("t") && !sp.getBoolean("imported", false)) {
+            try { ctx.assets.open("profile.txt").bufferedReader().use { it.readText() }.takeIf { it.isNotBlank() }?.let { set(it) } } catch (_: Exception) {}
+            sp.edit().putBoolean("imported", true).apply()
+        }
+    }
+    override fun get() = sp.getString("t", "") ?: ""
+    override fun set(text: String): Boolean {
+        val s = text.trim()
+        if (s.length > com.kusbakisi.core.MemoryProfile.MAX || com.kusbakisi.core.Safety.secretReason(s).isNotEmpty()) return false
+        sp.edit().putString("t", s).apply(); return true
+    }
+    override fun clear() { sp.edit().remove("t").putBoolean("imported", true).apply() }
+}
+
 class PrefsWorkflows(ctx: Context) : com.kusbakisi.core.WorkflowStore {
     private val sp = ctx.getSharedPreferences("kus_modes", Context.MODE_PRIVATE)
     override fun names() = sp.all.keys.sorted()
@@ -298,6 +316,10 @@ class MainActivity : Activity() {
         val q = field("Groq anahtarı (önerilen)", "groq_key")
         val g = field("Gemini anahtarı", "gemini_key")
         val cl = field("Claude API anahtarı (isteğe bağlı, ücretli)", "claude_key")
+        val me = EditText(this).apply {
+            hint = "Beni tanı: kendini anlatan metin (telefonda kalır)"; setText(PrefsProfile(this@MainActivity).get())
+            minLines = 4; maxLines = 8; gravity = android.view.Gravity.TOP; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
         val ght = field("GitHub anahtarı (proje notlarını yollamak için)", "github_token")
         val ghr = field("GitHub deposu: kullanıcı/depo", "github_repo")
         val box = LinearLayout(this).apply {
@@ -308,15 +330,20 @@ class MainActivity : Activity() {
                     "• Gemini (aistudio.google.com, ücretsiz): yedek olarak serbest cümleleri anlar; ona yalnızca söylediğin cümle gider, ekran asla gitmez.\n" +
                     "• Claude API (console.anthropic.com, ÜCRETLİ, isteğe bağlı): en iyi anlama. Claude.ai aboneliğin API yerine geçmez; ayrı API anahtarı gerekir, kullandıkça az bir ücret kesilir. Boş bırakırsan hiç kullanılmaz.\n" +
                     "• GitHub (isteğe bağlı): \"notları githuba yolla\" dediğinde proje notları depona Projeler/ klasörüne yazılır. github.com/settings/personal-access-tokens'ten SADECE o depoya \"Contents: Read and write\" izinli bir anahtar oluştur. Her yollamada onay sorulur.\n" +
+                    "• Beni tanı: kendini anlatan metin. Yalnızca sohbet/proje/ekranı gören yapay zekâ (Claude, Groq) görür; Gemini'ye hiç gitmez. Parola, kart ya da kimlik numarası içeriyorsa kaydedilmez.\n" +
                     "Boş bırakılan alan değişmez; silmek için tek boşluk yaz."
             })
-            addView(q); addView(g); addView(cl); addView(ght); addView(ghr)
+            addView(q); addView(g); addView(cl); addView(ght); addView(ghr); addView(me)
         }
-        AlertDialog.Builder(this).setTitle("Ayarlar").setView(box)
+        val scroll = android.widget.ScrollView(this).apply { addView(box) }
+        AlertDialog.Builder(this).setTitle("Ayarlar").setView(scroll)
             .setPositiveButton("Kaydet") { _, _ ->
                 val e = prefs.edit()
                 for ((f, k) in listOf(g to "gemini_key", q to "groq_key", cl to "claude_key", ght to "github_token", ghr to "github_repo")) { val raw = f.text.toString(); if (raw.isNotEmpty()) e.putString(k, raw.trim()) }
-                e.apply(); refreshStatus(); Brain.note("Kaydedildi.")
+                e.apply(); refreshStatus()
+                val txt = me.text.toString().trim(); val store = PrefsProfile(this)
+                if (txt != store.get()) { if (txt.isEmpty()) store.clear() else if (!store.set(txt)) Brain.note("Tanıma metni kaydedilmedi: çok uzun (en çok ${com.kusbakisi.core.MemoryProfile.MAX} karakter) ya da parola/kart/kimlik benzeri içerik var.") }
+                Brain.note("Kaydedildi.")
             }
             .setNeutralButton("Diğer izinler…") { _, _ -> permissions() }
             .setNegativeButton("Kapat", null).show()

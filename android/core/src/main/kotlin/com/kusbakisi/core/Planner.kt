@@ -61,7 +61,7 @@ class LlmPlanner(
         val VERBS = setOf("open_app", "open_url", "search", "yt_search", "media", "volume", "scroll", "swipe", "nav",
             "click_text", "type", "later", "notify", "note_add", "note_list", "say", "autoswipe", "torch", "alarm", "screen_read", "wait",
             "click_nth", "wf_save", "wf_run", "wf_list", "usage_suggest", "usage_show", "mem_add", "mem_list", "mem_forget", "tap_zone",
-            "proj_start", "proj_end", "proj_read", "proj_list", "proj_push", "proj_share", "chat_start")
+            "proj_start", "proj_end", "proj_read", "proj_list", "proj_push", "proj_share", "chat_start", "proj_ask", "profile_show")
         const val MAX_COMMANDS = 6
         /** llama-3.3-70b-versatile 16 Ağustos 2026'da kapatıldı; sırayla denenir. */
         val GROQ_MODELS = listOf("openai/gpt-oss-120b", "llama-3.3-70b-versatile", "qwen/qwen3.8-27b", "openai/gpt-oss-20b", "qwen/qwen3.6-27b", "llama-3.1-8b-instant")

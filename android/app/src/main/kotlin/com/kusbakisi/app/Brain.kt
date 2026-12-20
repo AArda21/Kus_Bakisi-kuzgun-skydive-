@@ -66,7 +66,7 @@ object Brain {
             speak = ::speak, usage = PrefsUsage(app), workflows = PrefsWorkflows(app),
             planner = ChainPlanner(listOf(ClaudePlanner(claude), GeminiPlanner({ key("gemini_key") }), LlmPlanner({ key("groq_key") }))),
             agentModel = ChainChat(listOf(claude, GroqChat({ key("groq_key") }))), facts = PrefsFacts(app),
-            projects = PrefsProjects(app), github = com.kusbakisi.core.GitHubSync(com.kusbakisi.core.UrlHttp(), { key("github_token") }, { key("github_repo") }))
+            projects = PrefsProjects(app), profile = PrefsProfile(app), github = com.kusbakisi.core.GitHubSync(com.kusbakisi.core.UrlHttp(), { key("github_token") }, { key("github_repo") }))
     }
 
     private fun post(mine: Boolean, text: String) = ui.post {

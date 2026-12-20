@@ -98,6 +98,7 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         private val GENERIC_MUSIC = setOf("şarkı", "şarkıyı", "şarkısı", "şarkılar", "müzik", "müziği", "müzikler", "parça", "parçayı", "bir", "bi", "herhangi", "rastgele", "bişey", "bir şey")
         private val PLAY_SOMETHING = listOf(Command("open_app", "spotify"), Command("wait", "3"), Command("media", "play"))
         private val PROJ_NAMED = Regex("^(.{2,40}?) (?:projesi|projemi|projem|projesini) (?:için |hakkında |ile ilgili )?(?:not tut|notları tut|notlarını tut|konuşalım|konuş|başlat|aç)$")
+        private val PROJ_ASK = Regex("^(?:notlarda (.{2,60}) (?:ara|bul|var mı)|(.{2,60}) (?:ne karar vermiştik|ne karar verdik|neye karar vermiştik|neydi|ne demiştik|ne yazmıştık))$")
         private val ALARM2 = Regex("^alarm (?:kur|ayarla|koy) (?:yarın )?(sabah|akşam|öğlen|öğle|gece)?\\s*(?:saat )?(\\d{1,2})(?:[:.](\\d{2}))?$")
         private val CLOCK = Regex("^(?:saat )?(\\d{1,2})[:.](\\d{2})\\s*['’]?\\s*(?:de|da|te|ta)?\\s+(?:bana |beni )?(?:hatırlat|uyar)(?:\\s*[:,]\\s*(.+))?$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         private val TIMER = Regex("^(\\d{1,3})\\s+(saniye|sn|dakika|dk|saat)\\s+sonra\\s+(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
@@ -125,6 +126,11 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         PROJ_NAMED.matchEntire(n)?.let { return listOf(Command("proj_start", it.groupValues[1].trim())) }
         if (n in setOf("projeyi bitir", "proje notunu bitir", "proje konuşmasını bitir", "konuşmayı bitir", "sohbeti bitir", "sohbet bitti", "projeyi kapat", "sohbeti kapat", "tamam bitti")) return listOf(Command("proj_end"))
         if (n in setOf("proje notlarını oku", "proje notlarını göster", "proje notlarını listele", "proje notlarım neler", "projenin notlarını oku")) return listOf(Command("proj_read"))
+        if (n in setOf("tanıma metnimi oku", "tanıma metnimi göster", "beni nasıl tanıyorsun", "hakkımda ne biliyorsun", "beni tanıyor musun")) return listOf(Command("profile_show"))
+        if (n in setOf("tanıma metnimi sil", "tanıma dosyamı sil", "beni unut", "hakkımdaki her şeyi sil")) return listOf(Command("profile_clear"))
+        if (n in setOf("beni tanı", "beni tanımaya başla", "tanıma metnimi ekle", "tanıma dosyamı ekle")) return listOf(Command("say", "Ayarlar'daki \"Beni tanı\" alanına kendini anlatan metnini yapıştır. Kısa şeyleri sesle de söyleyebilirsin: \"bunu hatırla: ...\"."))
+        PROJ_ASK.matchEntire(n)?.let { return listOf(Command("proj_ask", n)) }
+        if (n in setOf("projeyi özetle", "projelerimi özetle", "notları özetle", "proje notlarını özetle", "notlarımı özetle")) return listOf(Command("proj_ask", "notları kısaca özetle"))
         if (n in setOf("projelerim", "projelerimi listele", "projelerimi göster", "hangi projelerim var")) return listOf(Command("proj_list"))
         if (n in setOf("notları githuba yolla", "proje notlarını githuba yolla", "notları githuba gönder", "notları githuba at", "projeyi githuba yolla", "notları githuba yükle", "proje notlarını githuba gönder")) return listOf(Command("proj_push"))
         if (n in setOf("notları paylaş", "proje notlarını paylaş", "notları obsidiana aktar", "proje notlarını obsidiana aktar", "notları obsidiana gönder", "projeyi paylaş")) return listOf(Command("proj_share"))

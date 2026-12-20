@@ -751,3 +751,40 @@ class ProjectTalkTest {
         c.handle("seninle konuşmak istiyorum"); assertTrue(said.last().contains("anahtar")); assertFalse(c.talking)
     }
 }
+
+class ProjectAskTest {
+    @Test fun routesQuestionsAndAnswersFromNotesOnly() = runBlocking {
+        val r = Router()
+        assertEquals("proj_ask", r.route("kuzgun için ne karar vermiştik")!![0].verb); assertEquals("proj_ask", r.route("notlarda giriş ekranı ara")!![0].verb)
+        assertEquals("proj_ask", r.route("projelerimi özetle")!![0].verb)
+        var sys = ""; var usr = ""
+        val model = object : ChatModel { override val trainsOnData = false
+            override suspend fun complete(system: String, user: String): String? { sys = system; usr = user; return "Kotlin kullanmaya karar verdiniz." } }
+        val store = MemoryProjects().also { it.append("kuzgun", "Karar: Kotlin kullanılacak") }
+        val said = mutableListOf<String>()
+        val c = Controller(r, object : Platform { override suspend fun run(cmd: Command) = StepResult(true) }, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, { said += it }, agentModel = model, projects = store)
+        c.handle("kuzgun için ne karar vermiştik")
+        assertTrue(sys.contains("Kotlin kullanılacak")); assertTrue(sys.contains("uydurma")); assertEquals("Kotlin kullanmaya karar verdiniz.", said.last())
+    }
+}
+
+class ProfileTest {
+    private val noop = object : Platform { override suspend fun run(cmd: Command) = StepResult(true) }
+    private class Model : ChatModel { var sys = ""; override val trainsOnData = false
+        override suspend fun complete(system: String, user: String): String? { sys = system; return "Tamam.\nBİLGİ: Sabahları kod yazmayı sever" } }
+    @Test fun profileGoesToChatModelAndFactsAreLearnedFromWhatUserSaid() = runBlocking {
+        val prof = MemoryProfile().also { assertTrue(it.set("Arda; Windows kullanır; dürüst geri bildirim ister")) }
+        val facts = MemoryFacts(); val m = Model(); val said = mutableListOf<String>()
+        val c = Controller(Router(), noop, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, { said += it }, agentModel = m, facts = facts, profile = prof)
+        c.handle("seninle konuşmak istiyorum"); c.handle("ben sabahları kod yazarım")
+        assertTrue(m.sys.contains("Windows kullanır")); assertTrue(m.sys.contains("ilgisiz konuşmada gündeme getirme"))
+        assertEquals(listOf("Sabahları kod yazmayı sever"), facts.all()); assertFalse(said.any { it.contains("BİLGİ") })
+    }
+    @Test fun secretsRejectedAndShowClear() = runBlocking {
+        val prof = MemoryProfile(); assertFalse(prof.set("parolam kuzgun123")); assertFalse(prof.set("x".repeat(7000)))
+        prof.set("kısa tanıtım"); val said = mutableListOf<String>(); var asked = 0
+        val c = Controller(Router(), noop, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { asked++; true }, { said += it }, profile = prof)
+        c.handle("tanıma metnimi oku"); assertTrue(said.last().contains("kısa tanıtım"))
+        c.handle("tanıma metnimi sil"); assertEquals(1, asked); assertEquals("", prof.get())
+    }
+}
