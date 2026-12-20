@@ -123,6 +123,7 @@ class Controller(
         val long = Text.normalize(router.clean(text)).split(" ").size > LONG_WORDS
         val aiAvailable = agentReady() || planner != null
         var cmds = if (long && aiAvailable) router.strong(text) else router.route(text)
+        if (cmds != null && aiAvailable && router.suspicious(cmds)) cmds = null   // karışık cümleyi arama/ad sanmış olabilir: yapay zekâ anlasın
         if (cmds == null) {
             if (agentReady() && runAgent(text, agentContext() + agentHistory(past))) return
             if (planner != null) {

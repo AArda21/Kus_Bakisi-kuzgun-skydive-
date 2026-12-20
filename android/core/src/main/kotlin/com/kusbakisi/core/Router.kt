@@ -141,6 +141,20 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         return null
     }
 
+    /**
+     * Kural eşleştirmesi karışık bir cümleyi tek parça arama/tıklama/uygulama adı sanmış olabilir
+     * (ör. aramanın içine "git sonra ... bak" gibi cümle parçaları girmiş). Böyle çıktılara güvenilmez; yapay zekâ anlasın.
+     */
+    fun suspicious(cmds: List<Command>): Boolean = cmds.any { c ->
+        if (c.verb !in setOf("search", "yt_search", "click_text", "open_app")) return@any false
+        val w = Text.normalize(c.arg).split(" ").filter { it.isNotEmpty() }
+        if (w.size < 2) return@any false
+        val strong = w.count { it in setOf("sonra", "ardından", "ardindan", "önce", "once") }
+        val verbs = w.count { it in setOf("git", "gir", "bak", "yap", "kaydet", "aç", "tıkla", "bas", "yaz", "bul", "oku", "göster", "getir") }
+        val locative = Regex("^\\p{L}{3,}(?:da|de|ta|te)$").matches(w[0]) && SITE_SUFFIX.matchEntire(w[0]) == null && w[0] !in setOf("google", "googleda")
+        strong >= 1 || verbs >= 2 || locative
+    }
+
     fun isStop(text: String): Boolean {
         val n = Text.normalize(text)
         if (n in setOf("dur", "dur dur", "bekle", "iptal", "iptal et", "durdur", "hepsini durdur", "vazgeç", "yeter")) return true

@@ -896,3 +896,19 @@ class ResearchPlanTest {
         used.clear(); assertEquals("tamam", g.complete("s", "u")); assertEquals("a/one", used.first())
     }
 }
+
+class SuspiciousTest {
+    @Test fun messyRuleOutputsGoToAi() = runBlocking {
+        val r = Router()
+        assertTrue(r.suspicious(listOf(Command("search", "ayarlarda uygulamalar"))), "a1")
+        assertTrue(r.suspicious(listOf(Command("search", "ana ekrana git sonra notlarımı aç"))), "a2")
+        assertTrue(r.suspicious(listOf(Command("open_app", "ayarlara gir ekrana bak arama"))), "a3")
+        assertFalse(r.suspicious(listOf(Command("search", "tom ve jerry bölümleri")))); assertFalse(r.suspicious(listOf(Command("yt_search", "gumball"))))
+        val ran = mutableListOf<Command>()
+        val chat = object : ChatModel { override val trainsOnData = false; var n = 0
+            override suspend fun complete(system: String, user: String): String? = if (n++ == 0) "open_app ayarlar" else "done tamam" }
+        val p = object : Platform { override suspend fun run(cmd: Command): StepResult { ran += cmd; return StepResult(true) } ; override suspend fun screenTexts() = listOf("Ayarlar") }
+        Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, {}, sleep = {}, agentModel = chat).handle("google da ana ekrana git sonra ayarları aç ara")
+        assertTrue(ran.none { it.verb == "search" }, "a4")
+    }
+}
