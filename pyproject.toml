@@ -24,3 +24,6 @@ where = ["src"]
 pythonpath = ["src"]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+kus_bakisi = ["web/*.html"]

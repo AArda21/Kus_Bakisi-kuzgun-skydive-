@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><title>Kuş Bakışı</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#070B16;--ink:#F2F5FF;--dim:#8590AE;--c:#FF6F61;--c2:#FFB38A;--glass:rgba(255,255,255,.055);--line:rgba(255,255,255,.09)}
+body[data-s=listening]{--c:#5EEAD4;--c2:#7DD3FC}
+body[data-s=working]{--c:#FF9A8B;--c2:#C4B5FD}
+body[data-s=confirm]{--c:#FFD479;--c2:#FFB38A}
+body[data-s=error]{--c:#FF4D6D;--c2:#FF9A8B}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;user-select:none}
+.aurora{position:fixed;inset:-20%;filter:blur(70px);opacity:.55;pointer-events:none}
+.aurora i{position:absolute;border-radius:50%;background:var(--c);transition:background 1.2s}
+.aurora i:nth-child(1){width:46vmax;height:46vmax;left:-8%;top:-10%;animation:d1 18s ease-in-out infinite alternate;opacity:.5}
+.aurora i:nth-child(2){width:38vmax;height:38vmax;right:-12%;top:20%;background:var(--c2);animation:d2 22s ease-in-out infinite alternate;opacity:.35}
+.aurora i:nth-child(3){width:30vmax;height:30vmax;left:20%;bottom:-18%;background:#3B4FE0;animation:d1 26s ease-in-out infinite alternate-reverse;opacity:.35}
+@keyframes d1{to{transform:translate(12vmax,8vmax) scale(1.15)}}@keyframes d2{to{transform:translate(-10vmax,-6vmax) scale(.9)}}
+.grain{position:fixed;inset:0;background:radial-gradient(ellipse at 50% 0,transparent 0,rgba(7,11,22,.55) 70%),linear-gradient(rgba(7,11,22,.35),rgba(7,11,22,.8));pointer-events:none}
+main{position:relative;height:100%;display:flex;flex-direction:column;padding:16px 20px 18px}
+header{display:flex;align-items:center;gap:10px;-webkit-app-region:drag;color:var(--dim);font-size:11px;letter-spacing:.32em;text-transform:uppercase}
+header b{color:var(--ink);font-weight:600}
+header .dot{width:7px;height:7px;border-radius:50%;background:var(--c);box-shadow:0 0 12px var(--c);transition:.6s}
+header .sp{flex:1}
+.x{-webkit-app-region:no-drag;cursor:pointer;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;color:var(--dim);transition:.2s}
+.x:hover{background:var(--glass);color:var(--ink)}
+.stage{position:relative;height:210px;display:grid;place-items:center;margin-top:6px}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+.logo{position:relative;width:92px;height:92px;filter:drop-shadow(0 0 22px color-mix(in srgb,var(--c) 70%,transparent))}
+.logo svg{width:100%;height:100%;overflow:visible}
+.state{text-align:center;font-size:11px;letter-spacing:.38em;text-transform:uppercase;color:var(--c);transition:color .8s;margin-top:-6px}
+.feed{flex:1;overflow-y:auto;margin:14px -6px 12px;padding:0 6px;display:flex;flex-direction:column;gap:10px;scrollbar-width:none;mask-image:linear-gradient(transparent,#000 14%)}
+.feed::-webkit-scrollbar{display:none}
+.msg{max-width:92%;padding:11px 15px;border-radius:16px;background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(14px);animation:in .45s cubic-bezier(.2,.8,.2,1);font-size:14.5px;user-select:text}
+.msg.you{align-self:flex-end;background:color-mix(in srgb,var(--c) 18%,transparent);border-color:color-mix(in srgb,var(--c) 35%,transparent)}
+.msg.ai{align-self:flex-start;font-size:16px;line-height:1.55}
+.msg.err{border-color:#FF4D6D88;color:#FFC2CC}
+.msg.old{opacity:.5}
+.cur::after{content:"";display:inline-block;width:7px;height:1em;background:var(--c);margin-left:3px;vertical-align:-2px;animation:bl 1s steps(2) infinite}
+@keyframes bl{50%{opacity:0}}@keyframes in{from{opacity:0;transform:translateY(10px) scale(.98)}}
+.confirm{display:none;padding:14px;border-radius:18px;background:rgba(255,212,121,.09);border:1px solid rgba(255,212,121,.35);margin-bottom:12px;animation:in .4s}
+body[data-s=confirm] .confirm{display:block}
+.confirm p{font-size:14px;margin-bottom:11px}
+.confirm div{display:flex;gap:10px}
+button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 0;color:var(--ink);transition:transform .15s,filter .2s}
+button:active{transform:scale(.97)}
+.yes{flex:1.4;background:linear-gradient(135deg,#1FB98A,#17917A);font-weight:600;box-shadow:0 6px 20px #1fb98a44}
+.no{flex:1;background:var(--glass);border:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 16px;border-radius:18px;background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(18px);transition:.3s}
+.bar:focus-within{border-color:color-mix(in srgb,var(--c) 55%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 14%,transparent)}
+.bar input{flex:1;background:none;border:0;outline:0;color:var(--ink);font:inherit;user-select:text;min-width:0}
+.bar input::placeholder{color:var(--dim)}
+.send{width:38px;height:38px;padding:0;border-radius:13px;background:linear-gradient(135deg,var(--c),var(--c2));color:#0a0f1e;display:grid;place-items:center}
+.stop{width:38px;height:38px;padding:0;border-radius:13px;background:#FF4D6D22;border:1px solid #FF4D6D66;color:#FF8FA3;font-size:11px;font-weight:700;letter-spacing:.08em}
+.hint{text-align:center;color:var(--dim);font-size:11px;margin-top:9px;letter-spacing:.04em}
+kbd{padding:1px 6px;border-radius:5px;background:var(--glass);border:1px solid var(--line);font:inherit;font-size:10.5px}
+</style></head>
+<body data-s="idle">
+<div class="aurora"><i></i><i></i><i></i></div><div class="grain"></div>
+<main>
+ <header><span class="dot"></span><b>Kuş Bakışı</b><span class="sp"></span><span class="x" id="x" title="Kapat">✕</span></header>
+ <div class="stage"><canvas id="cv"></canvas>
+  <div class="logo"><svg viewBox="-50 -40 100 80"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--c2)"/><stop offset="1" stop-color="var(--c)"/></linearGradient></defs>
+   <g id="bird" fill="url(#g)"><path d="M0-34 C3-22 4-8 3 6 L0 30 L-3 6 C-4-8-3-22 0-34Z"/>
+   <path id="wr" d="M2-4 C20-18 38-16 48-6 C36-8 24-2 16 8 C12 2 6 0 2 2Z"/>
+   <path id="wl" d="M-2-4 C-20-18-38-16-48-6 C-36-8-24-2-16 8 C-12 2-6 0-2 2Z"/>
+   <path d="M-3 24 L0 38 L3 24Z" opacity=".7"/></g></svg></div></div>
+ <div class="state" id="st">HAZIR</div>
+ <div class="feed" id="feed"></div>
+ <div class="confirm"><p id="cq"></p><div><button class="yes" id="yes">Onayla</button><button class="no" id="no">Reddet</button></div></div>
+ <form class="bar" id="f" autocomplete="off"><input id="in" placeholder="Bir şey söyle ya da yaz…" autofocus>
+  <button type="button" class="stop" id="stop" title="Dur (Esc)">DUR</button>
+  <button class="send" title="Gönder"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></form>
+ <div class="hint"><kbd>Esc</kbd> dur · <kbd>Enter</kbd> gönder · "Dur" demek her şeyi keser</div>
+</main>
+<script>
+const T=location.pathname.split("/")[1],$=i=>document.getElementById(i);
+const post=(p,b)=>fetch("/"+T+"/"+p,{method:"POST",body:JSON.stringify(b||{})}).catch(()=>{});
+const CAP={idle:"HAZIR",listening:"DİNLİYORUM",working:"ÇALIŞIYORUM",confirm:"ONAYINIZ GEREKİYOR",error:"BİR SORUN VAR"};
+let S="idle",cur=null,full="",pos=0,tw=null;
+const feed=$("feed");
+function add(cls,t){const d=document.createElement("div");d.className="msg "+cls;d.textContent=t;feed.appendChild(d);
+ [...feed.children].slice(0,-6).forEach(e=>e.remove());[...feed.children].slice(0,-2).forEach(e=>e.classList.add("old"));feed.scrollTop=1e9;return d}
+function type(t){clearInterval(tw);cur=add("ai cur","");full=t;pos=0;
+ tw=setInterval(()=>{pos+=Math.max(1,Math.ceil(full.length/90));cur.textContent=full.slice(0,pos);feed.scrollTop=1e9;
+  if(pos>=full.length){clearInterval(tw);cur.classList.remove("cur")}},16)}
+function setState(s,t){S=s;document.body.dataset.s=s;$("st").textContent=CAP[s]||CAP.idle;
+ if(s==="confirm"){$("cq").textContent=t||"Onaylıyor musun?"}
+ else if(t){ if(s==="error")add("ai err",t); else if(s==="idle"||s==="working"&&t.length>0) { if(s==="idle")type(t); else $("st").textContent=t.toUpperCase().slice(0,28)} }}
+const es=new EventSource("/"+T+"/events");
+es.onmessage=e=>{const m=JSON.parse(e.data);if(m.you){add("you",m.you);return}setState(m.state,m.text)};
+$("f").onsubmit=e=>{e.preventDefault();const v=$("in").value.trim();if(!v)return;$("in").value="";post("submit",{text:v})};
+$("stop").onclick=()=>post("stop");$("yes").onclick=()=>post("confirm",{ok:true});$("no").onclick=()=>post("confirm",{ok:false});
+$("x").onclick=()=>{navigator.sendBeacon("/"+T+"/bye","{}");window.close()};
+addEventListener("keydown",e=>{if(e.key==="Escape")post("stop")});
+addEventListener("beforeunload",()=>navigator.sendBeacon("/"+T+"/bye","{}"));
+/* canvas orb */
+const cv=$("cv"),g=cv.getContext("2d");let W,H,DPR=Math.min(devicePixelRatio||1,2);
+function rs(){W=cv.clientWidth;H=cv.clientHeight;cv.width=W*DPR;cv.height=H*DPR;g.setTransform(DPR,0,0,DPR,0,0)}rs();addEventListener("resize",rs);
+const P=[...Array(46)].map(()=>({a:Math.random()*6.283,r:48+Math.random()*70,s:(Math.random()*.6+.2)*(Math.random()<.5?-1:1),z:Math.random()*1.6+.5,p:Math.random()*6}));
+let t0=performance.now(),amp=0;
+function col(){return getComputedStyle(document.body).getPropertyValue("--c").trim()}
+function frame(now){const t=(now-t0)/1000;g.clearRect(0,0,W,H);const cx=W/2,cy=H/2,c=col();
+ const tgt=S==="listening"?1:S==="working"?.7:S==="confirm"?.35:S==="error"?.5:.18;amp+=(tgt-amp)*.06;
+ const sp=S==="working"?2.4:S==="listening"?1.3:.5;
+ for(let i=0;i<4;i++){const r=60+i*19+Math.sin(t*(1.1+i*.3)+i)*(3+amp*9);g.beginPath();g.arc(cx,cy,r,0,6.283);g.strokeStyle=c;g.globalAlpha=(.34-i*.07)*(.55+amp*.6);g.lineWidth=1.2;g.stroke()}
+ if(S==="working"){g.globalAlpha=.9;g.lineWidth=2.4;g.lineCap="round";g.beginPath();g.arc(cx,cy,64,t*4,t*4+1.7);g.stroke();g.beginPath();g.arc(cx,cy,79,-t*2.6,-t*2.6+1.1);g.globalAlpha=.5;g.stroke()}
+ if(S==="listening"){g.globalAlpha=.85;g.fillStyle=c;for(let k=0;k<36;k++){const a=k/36*6.283,h=3+(Math.sin(t*6+k*1.3)*.5+.5)*14*amp;g.save();g.translate(cx,cy);g.rotate(a);g.fillRect(-1,-70-h,2,h);g.restore()}}
+ g.fillStyle=c;for(const p of P){p.a+=p.s*.004*sp;const r=p.r+Math.sin(t+p.p)*5*(.4+amp);g.globalAlpha=(.15+.5*amp)*(.5+.5*Math.sin(t*1.4+p.p));g.beginPath();g.arc(cx+Math.cos(p.a)*r,cy+Math.sin(p.a)*r*.92,p.z,0,6.283);g.fill()}
+ g.globalAlpha=1;
+ const f=Math.sin(t*(S==="working"?5:1.6))*(S==="working"?5:2.2);$("wr").setAttribute("transform","rotate("+(-f)+" 2 0)");$("wl").setAttribute("transform","rotate("+f+" -2 0)");
+ requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+</script></body></html>

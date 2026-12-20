@@ -16,6 +16,9 @@ from .strip import StatusStrip
 
 def make_ui(on_submit, on_stop, on_confirm):
     """Şık panel; tkinter yoksa eski küçük şerit."""
+    from .webui import WebOverlay, find_browser
+    if find_browser():
+        return WebOverlay(on_submit=on_submit, on_stop=on_stop, on_confirm=on_confirm)
     try:
         import tkinter  # noqa: F401
         from .ui import Overlay
