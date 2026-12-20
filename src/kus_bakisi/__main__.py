@@ -15,14 +15,19 @@ from .strip import StatusStrip
 
 
 def make_ui(on_submit, on_stop, on_confirm):
-    """Şık panel; tkinter yoksa eski küçük şerit."""
-    from .webui import WebOverlay, find_browser
-    if find_browser():
-        return WebOverlay(on_submit=on_submit, on_stop=on_stop, on_confirm=on_confirm)
+    """Varsayılan: Skydive tarzı yüzen HUD (tkinter). KUS_UI=panel → web paneli, KUS_UI=strip → küçük şerit."""
+    import os
+    mode = os.environ.get("KUS_UI", "hud").lower()
+    if mode == "strip":
+        return StatusStrip()
+    if mode == "panel":
+        from .webui import WebOverlay, find_browser
+        if find_browser():
+            return WebOverlay(on_submit=on_submit, on_stop=on_stop, on_confirm=on_confirm)
     try:
         import tkinter  # noqa: F401
-        from .ui import Overlay
-        return Overlay(on_submit=on_submit, on_stop=on_stop, on_confirm=on_confirm)
+        from .hud import HudOverlay
+        return HudOverlay(on_submit=on_submit, on_stop=on_stop, on_confirm=on_confirm)
     except ImportError:
         return StatusStrip()
 

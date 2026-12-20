@@ -94,6 +94,9 @@ _URL_PHRASES = {
 EXTRA_PHRASES = {
     **{k: Command("open", u) for k, u in _URL_PHRASES.items()},
     **{k + " aç": Command("open", u) for k, u in _URL_PHRASES.items()},
+    "hepsini seç": Command("key", "ctrl+a"), "tümünü seç": Command("key", "ctrl+a"),
+    "geri al": Command("key", "ctrl+z"), "işlemi geri al": Command("key", "ctrl+z"), "yinele": Command("key", "ctrl+y"),
+    "kaydet": Command("key", "ctrl+s"), "ekranın görüntüsünü al": Command("key", "win+printscreen"),
     "reklamı geç": Command("yt", "skip_ad"), "reklamı atla": Command("yt", "skip_ad"),
     "altyazıyı aç": Command("yt", "captions"), "altyazıyı kapat": Command("yt", "captions"),
     "sinema modu": Command("yt", "theater"), "mini oynatıcı": Command("yt", "mini"),
@@ -206,7 +209,7 @@ _TOKENS = re.compile(
     r"|(?<=\bgir)\s+(?:ve\s+)?|(?<=\bgit)\s+(?:ve\s+)?|(?<=\baç)\s+(?:ve\s+)?"
     r"|(?<=\bara)\s+(?=(?:ve\s+)?(?:ilk|birinci|ikinci|üçüncü|\d))", re.I)
 _LEAD = re.compile(r"^(?:(?:lütfen|sonra|ve|ardından|daha sonra|son olarak)\s+)+", re.I)
-_STOP = {"dur", "iptal", "bırak", "stop", "vazgeç", "durdur"}
+_STOP = {"dur", "iptal", "bırak", "stop", "vazgeç", "durdur", "yeter", "hepsini"}
 
 
 _READ_REQUEST = re.compile(

@@ -1,4 +1,6 @@
 # BACKLOG (kontrolcü yönetir; en üstteki iş SIRADAKİ iştir)
+> KULLANICI KARARI (00:54): Arayüz **Skydive tarzı** olacak = masaüstünün üstünde yüzen logo + altında cevap yazısı. Sohbet penceresi/panel DEĞİL. Varsayılan arayüz hud.py (tkinter HUD); web paneli yalnızca KUS_UI=panel ile.
+
 Her iş tek oturumluk; bitince DONE.md'ye "ne, hangi test, ne denenmedi" yaz, commit et.
 
 1. **ui.py'yi tamamla ve bağla (REVIEW madde 1-3).**
