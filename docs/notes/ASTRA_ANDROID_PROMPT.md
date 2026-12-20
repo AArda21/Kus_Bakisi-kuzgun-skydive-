@@ -1,6 +1,6 @@
 # Astra için görev: Kuş Bakışı — ASIRI GELİŞMİŞ Android sürümü
 
-Sen GPT‑6.3 Astra'sın. Bu depo (AArda21/Kus_Bakisi-kuzgun-skydive-) bir Türkçe, eller serbest, ÜCRETSİZ bilgisayar/telefon sesli kontrol uygulaması. Windows sürümü kökte (Python, `src/kus_bakisi`), Android sürümü `android/` altında (Kotlin: `core` = saf JVM mantık, `app` = Android). Önce `docs/notes/DEVIR.md`, `android/README.md` ve `android/core/src/main/kotlin/com/kusbakisi/core/*` dosyalarını oku. Çalışmanı yeni bir dalda yap, Claude'un işini bozma, her şeyi testle ve notlarla (`docs/notes/`) belgele, sonunda push et.
+Sen GPT‑6.3 Astra'sın. Bu depo (AArda21/Kus_Bakisi-kuzgun-skydive-) bir Türkçe, eller serbest, ÜCRETSİZ bilgisayar/telefon sesli kontrol uygulaması. Windows sürümü kökte (Python, `src/kus_bakisi`), Android sürümü `android/` altında (Kotlin: `core` = saf JVM mantık, `app` = Android). Önce `docs/notes/DEVIR.md`, `android/README.md` ve `android/core/src/main/kotlin/com/kusbakisi/core/*` dosyalarını oku. Çalışmanı YALNIZCA `android-astra` dalında yap (Claude `android-claude` dalında çalışıyor; ortak ana telefon dalı `android`, PC sürümü `main`; dallara birbirinin işini karıştırma, birleştirmeyi kullanıcı yapar), her şeyi testle ve notlarla (`docs/notes/`) belgele, sonunda push et.
 
 ## Kullanıcı ne istiyor
 Telefon sürümü PC sürümü kadar, hatta daha gelişmiş olsun: söylediğini DOĞAL Türkçeyle anlasın (tek cümlede birkaç iş), HIZLI olsun (basit işler ~1 sn, modele sormadan), ücretsiz kalsın. Hedef: "telefonu ben nasıl kullanıyorsam onu benim yerime yapan" ajan.
