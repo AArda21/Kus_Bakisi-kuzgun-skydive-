@@ -23,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.kusbakisi.core.Controller
+import com.kusbakisi.core.LlmPlanner
 import com.kusbakisi.core.NoteStore
 import com.kusbakisi.core.Router
 import com.kusbakisi.core.Safety
@@ -70,7 +71,8 @@ class MainActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         tts = TextToSpeech(this) { st -> if (st == TextToSpeech.SUCCESS) tts?.language = Locale("tr", "TR") }
-        controller = Controller(router, PhonePlatform(applicationContext, router), PrefsNotes(this), scope, ::ask, ::say)
+        controller = Controller(router, PhonePlatform(applicationContext, router), PrefsNotes(this), scope, ::ask, ::say,
+            planner = LlmPlanner({ getSharedPreferences("kus", MODE_PRIVATE).getString("groq_key", "") ?: "" }))
         setContentView(buildUi())
         val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (android.os.Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
@@ -100,6 +102,10 @@ class MainActivity : Activity() {
             text = "Erişilebilirlik ayarlarını aç"
             setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         })
+        root.addView(Button(this).apply {
+            text = "Yapay zekâ anahtarı (Groq, ücretsiz)"
+            setOnClickListener { askKey() }
+        })
         scroll = ScrollView(this)
         log = TextView(this).apply { textSize = 15f; setPadding(dp(4), dp(8), dp(4), dp(8)) }
         scroll.addView(log)
@@ -116,6 +122,20 @@ class MainActivity : Activity() {
         row.addView(stop, LinearLayout.LayoutParams(0, dp(64), 1f))
         root.addView(row)
         return root
+    }
+
+    private fun askKey() {
+        val box = EditText(this).apply { hint = "gsk_… (console.groq.com'dan ücretsiz)"; setSingleLine(true) }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Groq API anahtarı")
+            .setMessage("Anlamadığım cümleleri çözmek için yalnızca söylediğin cümle Groq'a gider; ekran içeriği gitmez. Boş bırakıp kaydedersen anahtar silinir.")
+            .setView(box)
+            .setPositiveButton("Kaydet") { _, _ ->
+                val k = box.text.toString().trim()
+                getSharedPreferences("kus", MODE_PRIVATE).edit().putString("groq_key", k).apply()
+                say(if (k.isEmpty()) "Anahtar silindi." else "Anahtar kaydedildi.")
+            }
+            .setNegativeButton("Vazgeç", null).show()
     }
 
     private fun say(msg: String) {

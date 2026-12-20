@@ -33,6 +33,8 @@ class Controller(
     private val confirm: suspend (String) -> Boolean,
     private val say: (String) -> Unit,
     private val sleep: suspend (Long) -> Unit = { delay(it) },
+    private val planner: Planner? = null,
+    private val speak: (String) -> Unit = {},
 ) {
     private val timers = mutableListOf<Job>()
     @Volatile private var stopped = false
@@ -50,8 +52,12 @@ class Controller(
     suspend fun handle(text: String) {
         if (router.isStop(text)) { stop(); say("Durdum."); return }
         stopped = false
-        val cmds = router.route(text)
-        if (cmds == null) { say("Anlayamadım: \"${text.take(60)}\""); return }
+        var cmds = router.route(text)
+        if (cmds == null && planner != null) {
+            cmds = try { planner.plan(text) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            if (cmds != null) say("(yapay zekâ planı: " + cmds.joinToString(" → ") { "${it.verb} ${it.arg}".trim() } + ")")
+        }
+        if (cmds == null) { say("Anlayamadım: \"${text.take(60)}\"" + if (planner == null) " (yapay zekâ anahtarı girersen daha serbest cümleleri de anlarım)" else ""); return }
         if (cmds.size > MAX_STEPS) { say("Adım sınırı aşıldı."); return }
         for (c in cmds) {
             if (stopped) { say("Durduruldu."); return }
@@ -68,8 +74,8 @@ class Controller(
             if (Safety.check(cmd).action == Action.DENY) return false
         }
         when (cmd.verb) {
-            "say" -> { say(cmd.arg); return true }
-            "notify" -> { say(cmd.arg); platform.run(cmd); return true }
+            "say" -> { say(cmd.arg); speak(cmd.arg); return true }
+            "notify" -> { say(cmd.arg); speak(cmd.arg); platform.run(cmd); return true }
             "note_add" -> { say(if (notes.add(cmd.arg)) "Not eklendi." else "Not eklenemedi."); return true }
             "note_list" -> { say(notes.all().takeLast(10).joinToString(" | ").ifEmpty { "Kayıtlı not yok." }); return true }
             "timers_cancel" -> { timers.forEach { it.cancel() }; timers.clear(); say("Zamanlayıcılar iptal edildi."); return true }
@@ -90,7 +96,7 @@ class Controller(
         timers += scope.launch {
             sleep(secs * 1000)
             if (Safety.check(inner).action != Action.ALLOW) return@launch
-            if (inner.verb == "notify") { say(inner.arg); platform.run(inner) } else platform.run(inner)
+            if (inner.verb == "notify") { say(inner.arg); speak(inner.arg); platform.run(inner) } else platform.run(inner)
         }
         say(human(secs) + " sonra yapılacak.")
         return true

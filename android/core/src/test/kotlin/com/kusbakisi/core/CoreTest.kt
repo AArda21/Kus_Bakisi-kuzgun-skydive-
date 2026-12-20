@@ -82,6 +82,20 @@ class RouterTest {
         assertTrue(r.isStop("Dur")); assertTrue(r.isStop("iptal et")); assertFalse(r.isStop("videoyu durdur"))
     }
 
+    @Test fun screenshotPhrases() {
+        assertEquals(listOf(c("open_app", "youtube"), c("yt_search", "gumball")), r.route("youtube'u aç ve youtube'dan bana gumball videoları aç"))
+        assertEquals(listOf(c("yt_search", "enes batur")), r.route("youtube'dan enes batur aç"))
+        assertEquals(listOf(c("open_app", "youtube"), c("yt_search", "enes batur")), r.route("youtube'u aç ardından youtube'da enes batur videosu aç"))
+        assertEquals(listOf(c("yt_search", "enes batur")), r.route("enes batur videosu aç"))
+        assertEquals(listOf(c("yt_search", "gumball")), r.route("bana gumball videoları aç"))
+        assertEquals(listOf(c("yt_search", "kedi")), r.route("kedi izle"))
+        assertEquals(listOf(c("open_app", "youtube")), r.route("youtube'u aç"))
+        assertEquals(listOf(c("open_app", "youtube music")), r.route("youtube music aç"))
+        assertEquals(listOf(c("open_url", "https://open.spotify.com/search/tarkan")), r.route("spotify'da tarkan çal"))
+        assertEquals(listOf(c("open_url", "https://open.spotify.com/search/tarkan")), r.route("tarkan çal"))
+        assertNull(r.route("şu bu o bunu şunu aç"))
+    }
+
     @Test fun unknown() { assertNull(r.route("blah blah")) }
 }
 
@@ -188,5 +202,45 @@ class ControllerTest {
         assertTrue(said.contains("süt al") && said.contains("Saat 14:05"))
         c.handle("nota ekle: kart 4111 1111 1111 1111")
         assertTrue(said.last().contains("Yapılamaz"))
+    }
+}
+
+class PlannerTest {
+    class FakeHttp(private val reply: String?) : Http {
+        var body = ""; var headers: Map<String, String> = emptyMap()
+        override suspend fun post(url: String, headers: Map<String, String>, body: String): String? { this.body = body; this.headers = headers; return reply }
+    }
+    private fun resp(content: String) = """{"choices":[{"message":{"role":"assistant","content":"${LlmPlanner.jsonEscape(content)}"}}]}"""
+
+    @Test fun parsesOnlyKnownVerbsAndCaps() {
+        val cmds = LlmPlanner.parse("açıklama\n- open_app youtube\n`yt_search kedi videoları`\nrm -rf /\ncall 112\nmedia next\n1\n2\n3\n4\n5\nmedia pause\nmedia play")!!
+        assertEquals(listOf("open_app", "yt_search", "media", "media", "media"), cmds.map { it.verb })
+        assertTrue(cmds.size <= LlmPlanner.MAX_COMMANDS)
+        assertNull(LlmPlanner.parse("sadece sohbet"))
+    }
+
+    @Test fun roundTripJsonEscaping() {
+        assertEquals("a \"b\"\nçğ", LlmPlanner.extractContent(resp("a \"b\"\nçğ")))
+    }
+
+    @Test fun sendsOnlyUserSentenceWithKeyAndNeverWithoutKey() = runBlocking {
+        val h = FakeHttp(resp("open_app whatsapp"))
+        assertNull(LlmPlanner({ "" }, h).plan("whatsapp'ı aç")); assertEquals("", h.body)
+        val out = LlmPlanner({ "KEY" }, h).plan("bana whatsapp'ı bul")
+        assertEquals(listOf(Command("open_app", "whatsapp")), out)
+        assertEquals("Bearer KEY", h.headers["Authorization"]); assertTrue(h.body.contains("bana whatsapp'ı bul"))
+        assertNull(LlmPlanner({ "KEY" }, FakeHttp(null)).plan("x"))
+    }
+
+    @Test fun controllerFallsBackToPlannerAndStillEnforcesSafety() = runBlocking {
+        val p = ControllerTest.FakePlatform(); val said = mutableListOf<String>()
+        val planner = Planner { listOf(Command("click_text", "Satın al"), Command("sms", "123")) }
+        val c = Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { false }, { said += it }, planner = planner)
+        c.handle("şu bu o bunu şunu aç")
+        assertTrue(p.ran.isEmpty()); assertTrue(said.any { it.contains("Onay verilmedi") })
+        val planner2 = Planner { listOf(Command("sms", "123")) }
+        val c2 = Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, { said += it }, planner = planner2)
+        c2.handle("şu bu o bunu şunu aç")
+        assertTrue(p.ran.isEmpty()); assertTrue(said.last().contains("Yapılamaz"))
     }
 }

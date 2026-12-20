@@ -49,8 +49,14 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         private val SWIPE_N = Regex("^(\\d{1,2}) (?:tane )?(?:video )?kaydır(?: (\\d{1,2}) saniyede bir)?$")
         private val VOL_PCT = Regex("^sesi yüzde (\\d{1,3}) yap$")
         private val SPLIT_PUNCT = Regex("[,;]")
+        private val FILLERS = setOf("lütfen", "bana", "hemen", "şimdi", "bi", "artık", "hey")
+        private val QSITES = mapOf("youtube" to "yt", "yt" to "yt", "spotify" to "sp", "tiktok" to "tt", "vikipedi" to "wiki")
+        private val QVERBS = setOf("aç", "ara", "izle", "oynat", "dinle", "çal", "bul", "göster")
+        private val QFILL = setOf("video", "videoları", "videolarını", "videoyu", "videosu", "videolar", "izle", "aç", "ara", "oynat", "dinle", "çal", "bul", "göster", "için", "uygulamasını", "uygulaması", "uygulama")
+        private val PARTICLES = setOf("da", "de", "ta", "te", "dan", "den", "tan", "ten")
+        private val APP_WORDS = setOf("music", "müzik", "studio", "kids", "tv", "lite", "go")
         private val LEAD = Regex("^(?:ardından|ve sonra|sonra) ")
-        private val SPLIT_WORDS = Regex("\\s+(?:ardından|ve sonra|sonra)\\s+")
+        private val SPLIT_WORDS = Regex("\\s+(?:ardından|ve sonra|sonra)\\s+|(?<=\\s(?:aç|git|ara|izle|çal|oynat|kapat|bul|artır|kıs|tıkla|bas)) ve\\s+")
     }
 
     fun isStop(text: String): Boolean {
@@ -108,7 +114,9 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         return out.ifEmpty { null }
     }
 
-    private fun clause(n: String): List<Command>? {
+    private fun clause(n0: String): List<Command>? {
+        val n = n0.split(" ").filter { it !in FILLERS }.joinToString(" ")
+        if (n.isEmpty()) return null
         MEDIA[n]?.let { return listOf(Command("media", it)) }
         if (n in SWIPE_NEXT) return listOf(Command("swipe", "next 1 2"))
         if (n in SWIPE_PREV) return listOf(Command("swipe", "prev 1 2"))
@@ -142,10 +150,32 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
                 if (q.isNotEmpty()) return listOf(Command("search", q.joinToString(" ")))
             }
         }
+        // "youtube'dan enes batur aç", "spotify'da tarkan çal", "gumball videoları aç"
+        if (t.size >= 3 && t.last() in QVERBS && t[0] in QSITES) {
+            val rest = t.drop(1).let { if (it.firstOrNull() in PARTICLES) it.drop(1) else it }
+            val q = rest.filter { it !in QFILL }.joinToString(" ")
+            if (q.isNotEmpty() && q !in APP_WORDS) {
+                val enc = java.net.URLEncoder.encode(q, "UTF-8")
+                return listOf(when (QSITES.getValue(t[0])) {
+                    "yt" -> Command("yt_search", q)
+                    "sp" -> Command("open_url", "https://open.spotify.com/search/$enc")
+                    "tt" -> Command("open_url", "https://www.tiktok.com/search?q=$enc")
+                    else -> Command("open_url", "https://tr.wikipedia.org/w/index.php?search=$enc")
+                })
+            }
+        }
+        if (t.size >= 2 && t.last() in setOf("aç", "izle", "oynat") && t.any { it.startsWith("video") } || (t.size >= 2 && t.last() == "izle")) {
+            val q = t.filter { it !in QFILL }.joinToString(" ")
+            if (q.isNotEmpty()) return listOf(Command("yt_search", q))
+        }
+        if (t.size >= 2 && t.last() == "çal") {
+            val q = t.dropLast(1).joinToString(" ")
+            return listOf(Command("open_url", "https://open.spotify.com/search/" + java.net.URLEncoder.encode(q, "UTF-8")))
+        }
         if (t.size >= 2 && t.last() in OPEN_VERBS) {
             var name = t.dropLast(1).joinToString(" ").removeSuffix(" uygulamasını").removeSuffix(" uygulaması").removeSuffix(" uygulamasi")
             name = name.trim()
-            if (name.isNotEmpty()) return listOf(Command("open_app", name))
+            if (name.isNotEmpty() && name.split(" ").size <= 3) return listOf(Command("open_app", name))
         }
         return null
     }
