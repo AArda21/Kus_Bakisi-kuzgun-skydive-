@@ -470,3 +470,15 @@ async def test_motion_cannot_replace_verified_button():
     p = Pipeline(lambda _: [Command("click_at", "50 60")], None, Dispatcher(Rec(), Rec(), native=NativeExecutor(b)), FW())
     r = await p.handle_text("tıkla", yes)
     assert not b.calls and r.status != "ok"
+
+
+async def test_corner_probe_failure_stops_before_dispatch():
+    b = Desktop()
+
+    def missing():
+        raise OSError("ekran kapalı")
+
+    b.monitors = missing
+    p = Pipeline(route, None, Dispatcher(Rec(), Rec(), native=NativeExecutor(b)), FW())
+    report = await p.handle_text("tıkla", yes)
+    assert report.stopped and not b.calls

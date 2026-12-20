@@ -130,7 +130,13 @@ class Pipeline:
         native = getattr(self.dispatcher, "native", None)
         guard = None
         if hasattr(native, "at_corner"):
-            if native.at_corner():
+            try:
+                corner = native.at_corner()
+            except Exception:
+                self._emit("idle", "Ekran köşesi denetlenemedi. Durduruldu.")
+                return RunReport(stopped=True, message="Ekran köşesi denetlenemedi. Durduruldu.", status="stopped")
+            if corner:
+                self._emit("idle", "Durduruldu")
                 return RunReport(stopped=True, message="Durduruldu", status="stopped")
             guard = asyncio.create_task(self._watch_corner(native))
         self._active = asyncio.create_task(self._execute(text, confirm, steps, notes, read_only))
@@ -225,9 +231,9 @@ class Pipeline:
             self._emit("confirm", d.reason)
             try:
                 accepted = await asyncio.wait_for(confirm(d.reason), timeout=15)
-            except TimeoutError:
+            except Exception:  # Zaman aşımı veya onay arayüzü hatası izin sayılmaz.
                 accepted = False
-            if not accepted:
+            if accepted is not True:
                 notes.append("Onay verilmedi, durdu.")
                 steps.append((cmd, StepResult(False, "onaylanmadı")))
                 return "declined"

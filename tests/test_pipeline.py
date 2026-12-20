@@ -546,3 +546,13 @@ async def test_risky_voice_actions_block_until_explicit_yes(label):
         report = await task
         assert report.status == ("ok" if answer == "evet" else "declined")
     assert len(d.ran) == 1
+
+
+async def test_unknown_confirm_error_does_not_send_or_leak_exception():
+    p, _, d = mk()
+
+    async def broken(reason):
+        raise ValueError("gizli")
+
+    result = await p.handle_text("Gönder düğmesine bas", broken)
+    assert result.status == "declined" and not d.ran and "gizli" not in result.message

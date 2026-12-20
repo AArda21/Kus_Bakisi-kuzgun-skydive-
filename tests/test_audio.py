@@ -63,3 +63,29 @@ def test_accept_text_rules():
     assert accept_text("kuş bakışı google'a git", WORDS, False, stop) == "google'a git"
     # yalnızca uyandırma sözü: iletilecek bir şey yok
     assert accept_text("kuş bakışı", WORDS, False, None) is None
+
+
+def test_partial_stop_is_immediate_but_partial_yes_is_not_consent():
+    from kus_bakisi.__main__ import partial_handler
+
+    class Voice:
+        pending = True
+
+    class App:
+        def stop(self):
+            events.append("stop")
+
+    class Strip:
+        def set(self, state, text):
+            events.append((state, text))
+
+    events = []
+    voice = Voice()
+    partial = partial_handler(App(), voice, Strip())
+    partial("evet")
+    assert not events
+    partial("Dur!")
+    assert events == ["stop"]
+    voice.pending = False
+    partial("şifrem gizli")
+    assert "gizli" not in repr(events)

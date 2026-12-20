@@ -14,6 +14,16 @@ from .router import is_stop_word
 from .strip import StatusStrip
 
 
+def partial_handler(app: KusBakisi, voice: VoiceConfirm, strip: StatusStrip):
+    """Geçici metin yalnızca durdurabilir. Onay için kesinleşmiş metni bekle."""
+    def on_partial(text: str) -> None:
+        if is_stop_word(text):
+            app.stop()
+        elif not voice.pending:
+            strip.set("listening", "")
+    return on_partial
+
+
 def main() -> None:
     load_dotenv(Path(".env"))
     settings = load_settings()
@@ -44,7 +54,7 @@ def main() -> None:
                 t.add_done_callback(lambda f: f.cancelled() or f.exception() is None
                                     or strip.set("error", str(f.exception())))
 
-            await listen(settings, on_text, on_partial=lambda t: strip.set("listening", t),
+            await listen(settings, on_text, on_partial=partial_handler(app, voice, strip),
                          bypass=lambda t: is_stop_word(t) or voice.pending)
         except Exception as e:  # noqa: BLE001 - kullanıcıya şeritte göster
             strip.set("error", str(e))
