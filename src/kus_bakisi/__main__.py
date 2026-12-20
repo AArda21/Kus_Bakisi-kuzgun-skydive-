@@ -45,6 +45,10 @@ def partial_handler(app: KusBakisi, voice: VoiceConfirm, strip: StatusStrip):
 def main() -> None:
     load_dotenv(Path(".env"))
     settings = load_settings()
+    import sys
+    if "--kontrol" in sys.argv:
+        from .kontrol import kontrol_main
+        raise SystemExit(kontrol_main(settings))
     init_dpi()
     voice = VoiceConfirm()
     holder: dict = {}
