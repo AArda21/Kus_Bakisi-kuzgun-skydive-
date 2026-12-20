@@ -13,6 +13,7 @@ from .textnorm import normalize
 class Decision:
     action: Literal["allow", "confirm", "deny"]
     reason: str = ""
+    target: object = None  # yalnızca yerel eşitlik denetimi için
 
 
 _RISKY_STEMS = ("satın", "öde", "gönder", "sil", "ayar", "indir", "sipariş", "kaldır", "çöp", "dönüşüm", "recycle")
@@ -48,6 +49,9 @@ def check(cmd: Command) -> Decision:
             return Decision("deny", "yalnızca http/https adresleri açılır")
         if low.endswith(_DOWNLOAD_EXT):
             return Decision("confirm", "dosya indirme")
+    elif cmd.verb == "hold":
+        if not re.fullmatch(r"(shift|ctrl|alt|up|down|left|right) (?:[1-5]|[0-4]\.\d{1,2})", arg) or float(arg.split()[1]) <= 0:
+            return Decision("deny", "desteklenmeyen tuş veya süre (en çok 5 sn)")
     elif cmd.verb == "key":
         if arg.lower().replace(" ", "") in _DANGEROUS_KEYS:
             return Decision("confirm", f"tehlikeli kısayol: {arg}")

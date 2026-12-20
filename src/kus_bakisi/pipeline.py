@@ -45,9 +45,23 @@ class Pipeline:
         self.vision, self.screenshot_fn = vision, screenshot_fn
         self._on_event = on_event
         self._stop = asyncio.Event()
+        self._active: asyncio.Task | None = None
 
     def stop(self) -> None:
         self._stop.set()
+        if self._active is not None and self._active is not asyncio.current_task():
+            self._active.cancel()
+
+    async def _watch_corner(self, native) -> None:
+        while not self._stop.is_set():
+            await asyncio.sleep(.05)
+            try:
+                if not native.at_corner():
+                    continue
+            except Exception:
+                pass  # Acil durdurma algılanamıyorsa güvenli tarafta kal.
+            self.stop()
+            return
 
     def _emit(self, state: str, text: str = "") -> None:
         if self._on_event:
@@ -60,10 +74,43 @@ class Pipeline:
             return RunReport(source="none", stopped=True, message="Durduruldu")
         if is_noise(text):
             return RunReport()
+        if self._active is not None:
+            return RunReport(message="Bir işlem sürüyor. Önce dur diyebilirsiniz.")
         self._stop.clear()
         self._task = text
         steps: list[tuple[Command, StepResult]] = []
         notes: list[str] = []
+        native = getattr(self.dispatcher, "native", None)
+        guard = None
+        if hasattr(native, "at_corner"):
+            if native.at_corner():
+                return RunReport(stopped=True, message="Durduruldu")
+            guard = asyncio.create_task(self._watch_corner(native))
+        self._active = asyncio.create_task(self._execute(text, confirm, steps, notes))
+        try:
+            source, outcome = await self._active
+        except asyncio.CancelledError:
+            if not self._stop.is_set():
+                raise
+            source, outcome = "none", "stopped"
+        finally:
+            self._active = None
+            if guard:
+                guard.cancel()
+                await asyncio.gather(guard, return_exceptions=True)
+        if outcome == "noise":
+            return RunReport()
+        stopped = self._stop.is_set() or outcome == "stopped"
+        if stopped:
+            message = "Durduruldu"
+        elif notes:
+            message = " ".join(notes)
+        else:
+            message = "Tamam" if outcome in ("ok", "done") else "Başarısız"
+        self._emit("idle", message)
+        return RunReport(steps, source, stopped, message)
+
+    async def _execute(self, text, confirm, steps, notes):
         cmds = self.router(text)
         if cmds is not None:
             source = "router"
@@ -76,19 +123,11 @@ class Pipeline:
                 if outcome != "ok":
                     break
         elif len(normalize(text).split()) < 2:
-            return RunReport()
+            return "none", "noise"
         else:
             source = "planner"
             outcome = await self._plan(text, confirm, steps, notes)
-        stopped = self._stop.is_set() or outcome == "stopped"
-        if stopped:
-            message = "Durduruldu"
-        elif notes:
-            message = " ".join(notes)
-        else:
-            message = "Tamam" if outcome in ("ok", "done") else "Başarısız"
-        self._emit("idle", message)
-        return RunReport(steps, source, stopped, message)
+        return source, outcome
 
     async def _step(self, cmd: Command, confirm: Confirm, steps, notes) -> str:
         if self._stop.is_set():
@@ -98,24 +137,37 @@ class Pipeline:
             return "limit"
         d = check(cmd)
         pre = getattr(self.dispatcher, "preflight", None)
-        if d.action == "allow" and pre is not None:
-            d = await pre(cmd)
+        initial = None
+        if d.action != "deny" and pre:
+            initial = await pre(cmd)
+            if initial.action == "deny" or d.action == "allow":
+                d = initial
+        if self._stop.is_set() or d.reason == "acil durdurma":
+            return "stopped"
+        if d.action == "confirm":
+            self._emit("confirm", d.reason)
+            try:
+                accepted = await asyncio.wait_for(confirm(d.reason), timeout=15)
+            except TimeoutError:
+                accepted = False
+            if not accepted:
+                notes.append("Onay verilmedi, durdu.")
+                steps.append((cmd, StepResult(False, "onaylanmadı")))
+                return "declined"
+            if pre:
+                current = await pre(cmd)
+                if current.action == "deny":
+                    d = current
+                elif current != initial:
+                    notes.append("Onay sırasında hedef değişti, durdu.")
+                    steps.append((cmd, StepResult(False, "hedef değişti")))
+                    return "denied"
+        if self._stop.is_set() or d.reason == "acil durdurma":
+            return "stopped"
         if d.action == "deny":
             notes.append(f"Atlandı ({cmd.verb}): {d.reason}.")
             steps.append((cmd, StepResult(False, d.reason)))
             return "denied"
-        if d.action == "confirm":
-            self._emit("confirm", d.reason)
-            if not await confirm(d.reason):
-                notes.append("Onay verilmedi, durdu.")
-                steps.append((cmd, StepResult(False, "onaylanmadı")))
-                return "declined"
-            if pre is not None:  # onay beklenirken odak/hedef değişmiş olabilir: yeniden doğrula
-                d2 = await pre(cmd)
-                if d2.action == "deny":
-                    notes.append(f"Atlandı ({cmd.verb}): {d2.reason}.")
-                    steps.append((cmd, StepResult(False, d2.reason)))
-                    return "denied"
         if cmd.verb == "done":
             return "done"
         self._emit("working", format_command(cmd))

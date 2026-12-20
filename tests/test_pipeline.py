@@ -403,3 +403,43 @@ async def test_simple_commands_also_obey_action_limit():
     p, _, d = mk()
     r = await p.handle_text(", ".join(["tıkla"] * 21), yes)
     assert len(d.ran) == 20 and "sınır" in r.message
+
+
+async def test_stop_preempts_model_and_second_request_cannot_replace_task():
+    started = asyncio.Event()
+
+    class Waiting:
+        async def plan(self, *args):
+            started.set()
+            await asyncio.sleep(10)
+            yield Command("click", "X")
+
+    p, _, d = mk(Waiting())
+    task = asyncio.create_task(p.handle_text("uzun bir işlem", yes))
+    await started.wait()
+    second = await p.handle_text("google aç", yes)
+    p.stop()
+    assert (await asyncio.wait_for(task, 0.5)).stopped and not d.ran
+    assert second.source == "none" and second.message
+
+
+async def test_stop_preempts_confirmation_even_without_voice_callback():
+    pending = asyncio.Event()
+
+    async def confirm(reason):
+        pending.set()
+        await asyncio.sleep(10)
+        return True
+
+    p, _, d = mk(FakePlanner([[Command("click", "Sil")]]))
+    task = asyncio.create_task(p.handle_text("dosyayı kaldır", confirm))
+    await pending.wait()
+    await p.handle_text("dur", yes)
+    assert (await asyncio.wait_for(task, .5)).stopped and not d.ran
+
+
+async def test_changing_confirm_target_blocks_action():
+    d = SeqPre([Decision("confirm", "Öde"), Decision("confirm", "Gönder")])
+    p = Pipeline(lambda _: [Command("click_at", "here")], None, d, FakeWatcher())
+    r = await p.handle_text("tıkla", yes)
+    assert not d.ran and "değişti" in r.message

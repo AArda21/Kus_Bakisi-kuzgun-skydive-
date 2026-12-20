@@ -264,3 +264,45 @@ async def test_drag_preflight_checks_start_and_drop_target():
     assert (await ex.preflight(Command("drag", "10 10 200 200"))).action == "confirm"
     b.under = ElementInfo("Çöp Kutusu")
     assert (await ex.preflight(Command("drag", "10 10 200 200"))).action == "confirm"
+
+
+@pytest.mark.parametrize("arg", ["shift 0", "ctrl 6", "delete 1", "a 3", "win+r 1", "alt nan"])
+def test_hold_has_a_narrow_key_and_duration_range(arg):
+    assert check(Command("hold", arg)).action == "deny"
+
+
+@pytest.mark.parametrize("stop", ["dur", "corner"])
+async def test_hold_releases_on_stop_and_corner(stop):
+    import asyncio
+    ex, b = mk()
+    down = asyncio.Event()
+
+    def press(key):
+        b.calls.append(("down", key))
+        down.set()
+
+    b.key_down = press
+    b.key_up = lambda key: b.calls.append(("up", key))
+    p = Pipeline(lambda _: [parse_line("hold shift 5"), Command("click_at", "here")],
+                 None, Dispatcher(Rec(), Rec(), native=ex), FW())
+    task = asyncio.create_task(p.handle_text("shift basılı tut", yes))
+    await asyncio.wait_for(down.wait(), .3)
+    if stop == "dur":
+        p.stop()
+    else:
+        b.pos = (0, 0)
+    assert (await asyncio.wait_for(task, .5)).stopped
+    assert b.calls == [("down", "shift"), ("up", "shift")]
+
+
+async def test_corner_aborts_while_confirming():
+    import asyncio
+    ex, b = mk()
+
+    async def prompt(_):
+        b.pos = (1919, 1079)
+        await asyncio.sleep(10)
+
+    p = Pipeline(lambda _: [Command("click_name", "Sil")], None, Dispatcher(Rec(), Rec(), native=ex), FW())
+    assert (await asyncio.wait_for(p.handle_text("sil düğmesine bas", prompt), .5)).stopped
+    assert not b.calls

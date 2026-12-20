@@ -10,11 +10,9 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from ..commands import Command
-from ..safety import Decision, is_risky_name
-from . import StepResult
+from ..safety import Decision, check, is_risky_name
+from . import NATIVE_VERBS, StepResult
 
-NATIVE_VERBS = frozenset({"mouse_move", "click_at", "double_click_at", "right_click_at", "type_native",
-                          "click_name", "focus_window", "list_controls", "drag", "wheel"})
 COORD_VERBS = frozenset({"mouse_move", "click_at", "double_click_at", "right_click_at"})
 
 
@@ -30,6 +28,8 @@ class ElementInfo:
 
 
 class Backend(Protocol):
+    def key_down(self, key: str) -> None: ...
+    def key_up(self, key: str) -> None: ...
     def screen_size(self) -> tuple[int, int]: ...
     def position(self) -> tuple[int, int]: ...
     def move(self, x: int, y: int, duration: float) -> None: ...
@@ -54,6 +54,15 @@ def move_duration(distance: float) -> float:
 class NativeExecutor:
     def __init__(self, backend: Backend):
         self.b = backend
+
+    def monitors(self):
+        if hasattr(self.b, "monitors"):
+            return self.b.monitors()
+        return [(0, 0, *self.b.screen_size())]
+
+    def at_corner(self) -> bool:
+        x, y = self.b.position()
+        return any(x in (l, r - 1) and y in (t, b - 1) for l, t, r, b in self.monitors())
 
     def _point(self, arg: str) -> tuple[int, int] | None:
         """'here' ya da 'x y'; ekran dışı/bozuk ise None."""
@@ -126,6 +135,24 @@ class NativeExecutor:
 
     async def run(self, cmd: Command) -> StepResult:
         try:
+            if self.at_corner():
+                raise FailSafeAbort()
+            decision = check(cmd)
+            if decision.action == "deny":
+                return StepResult(False, decision.reason)
+            if cmd.verb == "hold":
+                key, seconds = cmd.arg.split()
+                try:
+                    self.b.key_down(key)
+                    async with asyncio.timeout(float(seconds)):
+                        while True:
+                            await asyncio.sleep(.04)
+                            if self.at_corner():
+                                raise FailSafeAbort()
+                except TimeoutError:
+                    return StepResult(True)
+                finally:
+                    self.b.key_up(key)
             return await asyncio.to_thread(self._run_sync, cmd)
         except FailSafeAbort:
             return StepResult(False, "acil durdurma (fare köşeye gitti)", abort=True)
@@ -183,6 +210,14 @@ class WindowsBackend:
         pyautogui.FAILSAFE = True
         pyautogui.PAUSE = 0.02
         self.pg = pyautogui
+
+    def key_down(self, key):
+        import keyboard
+        keyboard.press(key)
+
+    def key_up(self, key):
+        import keyboard
+        keyboard.release(key)
 
     def screen_size(self):
         s = self.pg.size()
