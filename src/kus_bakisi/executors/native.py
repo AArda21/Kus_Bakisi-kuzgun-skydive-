@@ -241,7 +241,18 @@ class NativeExecutor:
             self.b.write(arg)
             return StepResult(True)
         if v == "click_name":
-            pt = self.b.find_control(arg)
+            res = getattr(self.b, "resolve", None)
+            pt = None
+            if res is not None:
+                p = res(arg)
+                if p.kind == "ambiguous":
+                    from .controls import options_text
+                    txt = options_text(p.options)
+                    return StepResult(False, f"'{arg}' için birden fazla eşleşme var: {txt}. Daha belirgin söyle.",
+                                      observation=f"Belirsiz eşleşmeler: {txt}", retryable=False)
+                pt = (p.chosen.x, p.chosen.y) if p.kind == "one" and p.chosen else None
+            else:
+                pt = self.b.find_control(arg)
             if pt is None:
                 return StepResult(False, f"'{arg}' bulunamadı")
             self._go(*pt)
@@ -525,18 +536,30 @@ class WindowsBackend:
         from pywinauto import Desktop
         return Desktop(backend="uia").window(handle=win32gui.GetForegroundWindow())
 
-    def find_control(self, name):
+    def resolve(self, name):
+        """Ön plandaki penceredeki adayları puanlar (bkz. controls.pick)."""
         from .. import textnorm
+        from .controls import Candidate, pick
         want = textnorm.tr_lower(name).strip()
+        cands = []
         for c in self._foreground().descendants():
             try:
                 label = textnorm.tr_lower(c.window_text() or "")
+                if not label or want not in label:
+                    continue
                 r = c.rectangle()
-                if label and want in label and r.width() > 0 and r.height() > 0 and c.is_visible():
-                    return ((r.left + r.right) // 2, (r.top + r.bottom) // 2)
+                if r.width() <= 0 or r.height() <= 0 or not c.is_visible():
+                    continue
+                info = c.element_info
+                cands.append(Candidate(label, str(info.control_type or ""), (r.left + r.right) // 2, (r.top + r.bottom) // 2,
+                                       enabled=bool(c.is_enabled()), password=bool(info.element.CurrentIsPassword)))
             except Exception:  # noqa: BLE001
                 continue
-        return None
+        return pick(want, cands)
+
+    def find_control(self, name):
+        p = self.resolve(name)
+        return (p.chosen.x, p.chosen.y) if p.kind == "one" and p.chosen else None
 
     def focus_window(self, part):
         self._uia_thread()
