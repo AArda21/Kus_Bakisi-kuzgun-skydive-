@@ -46,6 +46,20 @@ class WindowsExecutor:
                     return StepResult(False, "boş kısayol")
                 await asyncio.to_thread(self._keys, *parts)
                 return StepResult(True)
+            if cmd.verb == "volume":
+                decision = check(cmd)
+                if decision.action != "allow":
+                    return StepResult(False, decision.reason, retryable=False)
+                kind, _, num = cmd.arg.partition(" ")
+                if kind == "mute":
+                    seq = ["volumemute"]
+                elif kind == "set":  # önce en dibe, sonra yukarı (her tuş ~%2)
+                    seq = ["volumedown"] * 50 + ["volumeup"] * (int(num) // 2)
+                else:
+                    seq = [f"volume{kind}"] * int(num)
+                for k in seq:
+                    await asyncio.to_thread(self._keys, k)
+                return StepResult(True)
             if cmd.verb == "wait":
                 await self._sleep(float(cmd.arg))
                 return StepResult(True)

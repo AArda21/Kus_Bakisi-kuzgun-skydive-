@@ -120,6 +120,16 @@ def check(cmd: Command) -> Decision:
     elif cmd.verb == "notify":
         if not arg.strip() or len(arg) > 120 or secret_reason(arg):
             return Decision("deny", "geçersiz hatırlatma metni")
+    elif cmd.verb == "volume":
+        if not re.fullmatch(r"mute|(?:up|down) (?:[1-9]|1\d|2[0-5])|set (?:\d|[1-9]\d|100)", arg.strip()):
+            return Decision("deny", "ses: up|down 1-25, set 0-100 ya da mute")
+    elif cmd.verb == "tab":
+        if not re.fullmatch(r"new|next|prev|[1-9]", arg.strip()):
+            return Decision("deny", "sekme: new|next|prev|1-9")
+    elif cmd.verb == "zoom":
+        a = arg.strip()
+        if a not in {"in", "out", "reset"} and not (a.isdigit() and 50 <= int(a) <= 300):
+            return Decision("deny", "yakınlaştırma: in|out|reset|50-300")
     elif cmd.verb == "nav":
         if arg.strip() not in {"back", "forward", "reload", "top", "bottom"}:
             return Decision("deny", "geçersiz gezinme komutu")

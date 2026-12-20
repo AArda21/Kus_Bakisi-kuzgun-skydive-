@@ -347,6 +347,31 @@ class ChromeExecutor:
                 await page.reload()
             else:
                 await page.evaluate(SCROLL_TOP_JS if arg == "top" else SCROLL_BOTTOM_JS)
+        elif v == "tab":
+            pages = list(self._ctx.pages)
+            if arg == "new":
+                page = self._cur = await self._ctx.new_page()
+                await page.bring_to_front()
+                return StepResult(True)
+            i = pages.index(self._cur) if self._cur in pages else 0
+            if arg == "next":
+                target = pages[(i + 1) % len(pages)]
+            elif arg == "prev":
+                target = pages[(i - 1) % len(pages)]
+            else:
+                if int(arg) > len(pages):
+                    return StepResult(False, f"{arg}. sekme yok ({len(pages)} sekme var)", retryable=False)
+                target = pages[int(arg) - 1]
+            await target.bring_to_front()
+            self._cur = target
+            return StepResult(True)
+        elif v == "zoom":
+            page = await self._page()
+            pct = {"in": None, "out": None, "reset": 100}.get(arg, None if not arg.isdigit() else int(arg))
+            await page.evaluate("""(a) => { const z = parseFloat(document.body.style.zoom || '1');
+              const n = a[1] !== null ? a[1] / 100 : (a[0] === 'in' ? Math.min(3, z + 0.25) : Math.max(0.5, z - 0.25));
+              document.body.style.zoom = String(n); }""", [arg, pct])
+            return StepResult(True)
         elif v == "switch_tab":
             needle = arg.casefold()
             for p in self._ctx.pages:

@@ -54,6 +54,12 @@ Tırnaksız “yaz …” ifadesinden sonra cümlenin geri kalanı dikte kabul e
 - Seçili metin: "seçili yazıyı çevir/açıkla" (salt-okuma modu).
 - Hesap işlemleri: "beğen", "takip et/abone ol", "kaydet" — HER ZAMAN onay ister. Düğme adları gerçek sitelerde DOĞRULANMADI.
 
+- Ses: "sesi artır/kıs", "sesi biraz kıs", "sesi yüzde 30 yap" (Windows ses tuşlarıyla; "yüzde" yaklaşık).
+- Sekme: "yeni sekme aç", "sonraki/önceki sekme", "üçüncü sekmeye geç".
+- Yakınlaştırma (sayfa): "yazıyı büyüt/küçült", "yakınlaştır yüzde 150", "yakınlaştırmayı sıfırla".
+- Masaüstü: "masaüstünü göster", "tüm pencereleri küçült", "pencere değiştir".
+- Instagram: "instagram bildirimleri", "instagram mesajlarım", "keşfete git" (yalnızca sayfa açar).
+
 > Bunların hepsi yalnızca sahte nesnelerle test edildi; Windows/gerçek siteler okulda denenmeli.
 
 ## Sınırlar ve gizlilik

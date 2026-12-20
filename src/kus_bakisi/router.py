@@ -74,6 +74,26 @@ SNAP_PHRASES = {
     "pencereyi sola yasla": "win+left", "pencereyi sağa yasla": "win+right",
     "pencereyi büyüt": "win+up", "pencereyi küçült": "win+down",
 }
+EXTRA_PHRASES = {
+    "sesi artır": Command("volume", "up 5"), "sesi yükselt": Command("volume", "up 5"),
+    "sesi biraz kıs": Command("volume", "down 3"), "sesi biraz artır": Command("volume", "up 3"),
+    "sesi kıs": Command("volume", "down 5"), "sesi azalt": Command("volume", "down 5"),
+    "yeni sekme aç": Command("tab", "new"), "yeni sekme": Command("tab", "new"),
+    "sonraki sekme": Command("tab", "next"), "sonraki sekmeye geç": Command("tab", "next"),
+    "önceki sekme": Command("tab", "prev"), "önceki sekmeye dön": Command("tab", "prev"), "önceki sekmeye geç": Command("tab", "prev"),
+    "yazıyı büyüt": Command("zoom", "in"), "yazıyı küçült": Command("zoom", "out"), "yakınlaştır": Command("zoom", "in"),
+    "uzaklaştır": Command("zoom", "out"), "yakınlaştırmayı sıfırla": Command("zoom", "reset"),
+    "masaüstünü göster": Command("key", "win+d"), "tüm pencereleri küçült": Command("key", "win+d"),
+    "pencere değiştir": Command("key", "alt+tab"), "diğer uygulamaya geç": Command("key", "alt+tab"),
+    "instagram bildirimleri": Command("open", "https://www.instagram.com/accounts/activity/"),
+    "instagram bildirimlerini aç": Command("open", "https://www.instagram.com/accounts/activity/"),
+    "mesajlarımı aç instagram": Command("open", "https://www.instagram.com/direct/inbox/"),
+    "instagram mesajlarım": Command("open", "https://www.instagram.com/direct/inbox/"),
+    "keşfet git": Command("open", "https://www.instagram.com/explore/"),
+    "keşfete git": Command("open", "https://www.instagram.com/explore/"),
+}
+_PCT = re.compile(r"^(?:sesi yüzde (\d{1,3}) yap|yakınlaştır yüzde (\d{2,3}))$")
+_TAB_N = re.compile(r"^(\S+) sekmeye (?:geç|git)$")
 _UNITS = {"saniye": 1, "sn": 1, "dakika": 60, "dk": 60, "saat": 3600}
 _TIMER = re.compile(r"^(\d{1,3}) (saniye|sn|dakika|dk|saat) sonra (.+)$", re.I | re.S)
 _REMIND = re.compile(r"^(?:bana |beni )?(?:hatırlat|uyar)(?:\s*[:,]\s*(.+))?$", re.I | re.S)
@@ -235,6 +255,15 @@ def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | No
         return Command("click_name", " ".join(toks[:-2])), last_site
     if len(toks) >= 3 and toks[-1] in {"geç", "geçsene"} and toks[-2].startswith("pencere"):
         return Command("focus_window", " ".join(toks[:-2])), last_site
+    if norm in EXTRA_PHRASES:
+        return EXTRA_PHRASES[norm], last_site
+    pm = _PCT.match(norm)
+    if pm:
+        return (Command("volume", f"set {pm.group(1)}") if pm.group(1) else Command("zoom", pm.group(2))), last_site
+    tn = _TAB_N.match(norm)
+    if tn and (tn.group(1) in ORDINALS or tn.group(1).isdigit()):
+        n = ORDINALS.get(tn.group(1), tn.group(1))
+        return Command("tab", str(n)), last_site
     if norm in SOCIAL_PHRASES:
         return Command("social", SOCIAL_PHRASES[norm]), last_site
     if norm in SNAP_PHRASES:
