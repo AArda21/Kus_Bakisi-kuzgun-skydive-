@@ -44,6 +44,9 @@ class Backend(Protocol):
     def list_controls(self) -> list[str]: ...
 
 
+TEXT_CONTROL_TYPES = frozenset({"edit", "combobox", "50004", "50003"})  # UIA: Edit=50004, ComboBox=50003
+
+
 def move_duration(distance: float) -> float:
     return min(0.4, 0.05 + max(0.0, distance) / 4000)
 
@@ -141,6 +144,8 @@ class NativeExecutor:
                     return Decision("confirm", "yazılacak alan okunamadı (parola alanı olabilir)")
                 if el.is_password:
                     return Decision("deny", "parola alanına yazılmaz")
+                if el.control_type.strip().lower() not in TEXT_CONTROL_TYPES:
+                    return Decision("confirm", "yazılacak alan türü belirsiz (parola kutusu olabilir)")
             elif v in ("click_at", "double_click_at", "right_click_at", "click_name"):
                 if v == "click_name":
                     pt = await asyncio.to_thread(self.b.find_control, cmd.arg)

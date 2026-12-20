@@ -22,3 +22,4 @@ Task 12: complete (tests: pytest → 210 passed; READ_JS unverified in real Chro
 Task 13: complete (pytest → 228 passed; Spotify Dev Mode 403 riski gerçek hesapta doğrulanmadı; Ruling: onay metni genel (N/M sayıları onaydan önce bilinmiyor))
 Task 14: complete (pytest → 262 passed; WindowsBackend/UIA/SendInput yalnızca Windows'ta elle doğrulanacak)
 Final2: self-review yok; kontrol agenti inceliyor
+Order 11:33 applied: type_native confirms unless focused control is Edit/ComboBox (RED→GREEN, suite green).

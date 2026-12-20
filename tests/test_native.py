@@ -14,7 +14,7 @@ class FakeBackend:
         self.calls = []
         self.pos = (50, 60)
         self.under = None          # imlecin altındaki öğe
-        self.focused = ElementInfo("Arama kutusu")
+        self.focused = ElementInfo("Arama kutusu", control_type="Edit")
         self.controls = {"Tamam": (300, 400)}
         self.fail_safe = False
         self.windows = {"not defteri"}
@@ -125,6 +125,12 @@ async def test_preflight_type_native():
     assert (await ex.preflight(Command("type_native", "merhaba"))).action == "deny"
     b.focused = None
     assert (await ex.preflight(Command("type_native", "merhaba"))).action == "confirm"
+    for ct in ("Document", "Pane", "Custom", ""):
+        b.focused = ElementInfo("x", control_type=ct)
+        assert (await ex.preflight(Command("type_native", "merhaba"))).action == "confirm", ct
+    for ct in ("Edit", "ComboBox", "50004", "50003"):
+        b.focused = ElementInfo("x", control_type=ct)
+        assert (await ex.preflight(Command("type_native", "merhaba"))).action == "allow", ct
 
 
 async def test_preflight_click_under_cursor():
