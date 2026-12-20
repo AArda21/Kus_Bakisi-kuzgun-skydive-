@@ -256,3 +256,44 @@ def test_safety_spotify():
     assert check(Command("spotify", "merge")).action == "confirm"
     assert check(Command("spotify", "list")).action == "allow"
     assert check(Command("spotify", "sil hepsi")).action == "deny"
+
+
+async def test_429_long_retry_after_gives_up():
+    def handler(req):
+        return httpx.Response(429, headers={"Retry-After": "3600"})
+    slept = []
+
+    async def sleep(s):
+        slept.append(s)
+    c = SpotifyClient(FakeAuth(), transport=httpx.MockTransport(handler), sleep=sleep)
+    with pytest.raises(SpotifyError, match="yoğun"):
+        await c.playlists()
+    assert slept == []
+
+
+async def test_users_own_karma_playlist_stays_a_source():
+    def handler(req):
+        p = req.url.path
+        if p == "/v1/me/playlists":
+            return httpx.Response(200, json={"items": [
+                {"id": "M", "name": "Karma Müzik", "description": ""},
+                {"id": "O", "name": "Karma 01.01.2026", "description": ""},
+                {"id": "Z", "name": "Eski", "description": "Kuş Bakışı ile oluşturuldu"}], "next": None})
+        if p == "/v1/playlists/M/items":
+            return httpx.Response(200, json={"items": [track(1)], "next": None})
+        if p == "/v1/me/playlists" or req.method == "POST" and p == "/v1/me/playlists":
+            return httpx.Response(201, json={"id": "NEW"})
+        if req.method == "POST" and p == "/v1/playlists/NEW/items":
+            return httpx.Response(201, json={})
+        return httpx.Response(404)
+    seen = []
+
+    def h2(req):
+        seen.append((req.method, req.url.path))
+        if req.method == "POST" and req.url.path == "/v1/me/playlists":
+            return httpx.Response(201, json={"id": "NEW"})
+        return handler(req)
+    c = SpotifyClient(FakeAuth(), transport=httpx.MockTransport(h2))
+    res = await c.merge_playlists(shuffle=False)
+    assert res.playlists_used == 1 and ("GET", "/v1/playlists/M/items") in seen
+    assert ("GET", "/v1/playlists/O/items") not in seen and ("GET", "/v1/playlists/Z/items") not in seen

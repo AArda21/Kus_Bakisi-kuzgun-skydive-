@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import secrets
 import time
 import webbrowser
@@ -32,6 +33,9 @@ MAX_TRACKS = 10000
 PAGE = 50
 BATCH = 100
 MERGED_PREFIX = "Karma "
+MERGED_DESC = "Kuş Bakışı ile oluşturuldu"
+MAX_RETRY_WAIT = 30.0
+_MERGED_NAME = re.compile(r"^Karma \d{2}\.\d{2}\.\d{4}$")
 
 
 class SpotifyError(Exception):
@@ -201,6 +205,14 @@ class MergeResult:
     tracks_unique: int
 
 
+def _is_ours(p: dict) -> bool:
+    """Daha önce Kuş Bakışı'nın açtığı karma playlist mi? (kullanıcının kendi 'Karma ...' listesi kaynak kalır)"""
+    desc = p.get("description")
+    if desc is not None and desc != "":
+        return desc == MERGED_DESC
+    return bool(_MERGED_NAME.match(str(p.get("name", ""))))
+
+
 class SpotifyClient:
     def __init__(self, auth, transport=None, today=date.today, sleep=asyncio.sleep):
         self.auth, self._transport, self._today, self._sleep = auth, transport, today, sleep
@@ -217,7 +229,10 @@ class SpotifyClient:
                 self.auth.invalidate()
                 continue
             if r.status_code == 429 and attempt < 3:
-                await self._sleep(float(r.headers.get("Retry-After", "1")))
+                wait = float(r.headers.get("Retry-After", "1"))
+                if wait > MAX_RETRY_WAIT:
+                    raise SpotifyError("Spotify çok yoğun, sonra dene")
+                await self._sleep(wait)
                 continue
             return r
         return r
@@ -266,7 +281,7 @@ class SpotifyClient:
 
     async def merge_playlists(self, name: str | None = None, shuffle: bool = True) -> MergeResult:
         name = name or f"{MERGED_PREFIX}{self._today():%d.%m.%Y}"
-        sources = [p for p in await self.playlists() if not str(p.get("name", "")).startswith(MERGED_PREFIX)]
+        sources = [p for p in await self.playlists() if not _is_ours(p)]
         lists, skipped = [], 0
         for p in sources:
             uris = await self.playlist_track_uris(p["id"])
@@ -277,7 +292,7 @@ class SpotifyClient:
         merged = merge_uris(lists, shuffle)
         if not merged:
             raise SpotifyError("Okunabilen hiç şarkı bulunamadı" + (f" ({skipped} playlist erişilemedi)" if skipped else ""))
-        pid = await self.create_playlist(name, "Kuş Bakışı ile oluşturuldu")
+        pid = await self.create_playlist(name, MERGED_DESC)
         await self.add_items(pid, merged)
         return MergeResult(pid, name, len(lists), skipped, sum(len(x) for x in lists), len(merged))
 

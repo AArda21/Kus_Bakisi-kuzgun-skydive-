@@ -130,3 +130,17 @@ async def test_plan_with_read_or_history_not_cached(tmp_path):
     p2, pl2 = mk(tmp_path, ["open https://b.com\n"])
     [c async for c in pl2.plan("başka iş", ScreenState([], []), history=[(Command("read"), "x")])]
     assert PlanCache(tmp_path / "c.json").get("başka iş|") is None
+
+
+async def test_hidden_observation_tells_training_provider_to_finish(tmp_path):
+    p = Rec(True)
+    planner = Planner(ProviderChain([p]), PlanCache(tmp_path / "c.json"))
+    [c async for c in planner.plan("devam et lütfen", ScreenState([], []), history=[(Command("read"), "GİZLİ")])]
+    assert "gizlilik nedeniyle" in p.user and "done" in p.user
+
+
+async def test_hidden_note_not_sent_to_full_providers(tmp_path):
+    p = Rec(False)
+    planner = Planner(ProviderChain([p]), PlanCache(tmp_path / "c.json"))
+    [c async for c in planner.plan("devam et lütfen", ScreenState([], []), history=[(Command("read"), "GÖRÜNÜR")])]
+    assert "GÖRÜNÜR" in p.user and "gizlilik nedeniyle" not in p.user
