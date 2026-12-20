@@ -68,12 +68,14 @@ class ProviderChain:
     def __init__(self, providers: list[Provider]):
         self.providers = providers
 
-    async def stream(self, system: str, user: str) -> AsyncIterator[str]:
+    async def stream(self, system: str, user: str, safe_user: str | None = None) -> AsyncIterator[str]:
+        """safe_user: eğitimde kullanan sağlayıcılara gidecek, ekran durumu içermeyen metin."""
         last: Exception | None = None
         for p in self.providers:
             started = False
             try:
-                async for chunk in p.stream(system, user):
+                u = safe_user if (p.trains_on_data and safe_user is not None) else user
+                async for chunk in p.stream(system, u):
                     started = True
                     yield chunk
             except ProviderError as e:

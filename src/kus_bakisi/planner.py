@@ -79,12 +79,13 @@ class Planner:
                 for c in cached:
                     yield c
                 return
-        user = f"İstek: {text}\n\nEkran durumu:\n{state.summary()}"
+        safe_user = f"İstek: {text}"
         if failure:
-            user += f"\n\nÖnceki plan şu adımda başarısız oldu: {failure}\nKalan işi bitirecek yeni adımları yaz."
+            safe_user += f"\n\nÖnceki plan şu adımda başarısız oldu: {failure}\nKalan işi bitirecek yeni adımları yaz."
+        user = safe_user.replace(f"İstek: {text}", f"İstek: {text}\n\nEkran durumu:\n{state.summary()}", 1)
         cmds: list[Command] = []
         buf = ""
-        async for chunk in self.chain.stream(SYSTEM_PROMPT, user):
+        async for chunk in self.chain.stream(SYSTEM_PROMPT, user, safe_user=safe_user):
             buf += chunk
             while "\n" in buf:
                 line, buf = buf.split("\n", 1)

@@ -17,10 +17,12 @@ class Decision:
 
 _RISKY_STEMS = ("satın", "öde", "gönder", "sil", "ayar", "indir", "sipariş", "kaldır")
 _DOWNLOAD_EXT = (".exe", ".msi", ".zip", ".rar", ".7z", ".dmg", ".bat", ".apk")
-_DANGEROUS_KEYS = {"ctrl+shift+delete", "ctrl+shift+del", "alt+f4"}
+_DANGEROUS_KEYS = {"ctrl+shift+delete", "ctrl+shift+del", "alt+f4", "win+r", "win+x", "ctrl+alt+delete"}
 _DENIED_APPS = {"cmd", "powershell", "pwsh", "regedit", "wt", "terminal", "conhost"}
 _SECRET_WORDS = ("parola", "şifre", "sifre", "password", "pin")
-_CARD = re.compile(r"(?:\d[ -]?){13,19}")
+_CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
+_TCKN = re.compile(r"(?<!\d)[1-9]\d{10}(?!\d)")
+_SCHEME = re.compile(r"^([a-z][a-z0-9+.-]*):", re.I)
 
 
 def check(cmd: Command) -> Decision:
@@ -31,20 +33,23 @@ def check(cmd: Command) -> Decision:
                 return Decision("confirm", f"'{arg}' geri alınamayan bir işlem olabilir")
     elif cmd.verb == "open":
         low = arg.lower().split("?")[0].split("#")[0]
-        if low.endswith(_DOWNLOAD_EXT):
-            return Decision("confirm", "dosya indirme")
         if low.startswith(("chrome://settings", "edge://settings")):
             return Decision("confirm", "tarayıcı ayarları")
+        m = _SCHEME.match(arg.strip())
+        if (m and m.group(1).lower() not in ("http", "https")) or " " in arg.strip():
+            return Decision("deny", "yalnızca http/https adresleri açılır")
+        if low.endswith(_DOWNLOAD_EXT):
+            return Decision("confirm", "dosya indirme")
     elif cmd.verb == "key":
         if arg.lower().replace(" ", "") in _DANGEROUS_KEYS:
             return Decision("confirm", f"tehlikeli kısayol: {arg}")
     elif cmd.verb == "type":
-        if _CARD.fullmatch(arg.strip()):
-            return Decision("deny", "kart numarası yazılmaz")
+        if _CARD.search(arg) or _TCKN.search(arg):
+            return Decision("deny", "kart/kimlik numarası yazılmaz")
         first = normalize(arg).split()[:1]
         if first and first[0] in _SECRET_WORDS:
             return Decision("deny", "parola yazılmaz")
     elif cmd.verb == "launch":
-        if arg.lower().strip() in _DENIED_APPS:
+        if arg.lower().strip().removesuffix(".exe") in _DENIED_APPS:
             return Decision("deny", f"{arg} açılmaz")
     return Decision("allow")

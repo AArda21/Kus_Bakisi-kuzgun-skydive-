@@ -42,3 +42,21 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         stt_model_dir=get("STT_MODEL_DIR"),
         vision_enabled=get("KUS_VISION") == "1",
     )
+
+
+def load_dotenv(path, env: dict | None = None) -> None:
+    """Basit .env okuyucu; mevcut ortam değişkenlerini ezmez."""
+    from pathlib import Path
+    target = os.environ if env is None else env
+    p = Path(path)
+    if not p.exists():
+        return None
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, _, v = line.partition("=")
+        k, v = k.strip(), v.strip()
+        if k and k not in target and v:
+            target[k] = v
+    return None

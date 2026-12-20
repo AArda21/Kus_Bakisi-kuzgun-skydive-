@@ -74,3 +74,24 @@ def test_build_chain_skips_missing_keys():
     assert [p.name for p in chain.providers] == ["groq", "gemini"]
     assert chain.providers[1].trains_on_data is True and chain.providers[0].trains_on_data is False
     assert build_chain(Settings(), env={}).providers == []
+
+
+async def test_chain_uses_safe_user_for_training_providers():
+    seen = {}
+
+    class Rec:
+        def __init__(self, name, trains):
+            self.name, self.trains_on_data = name, trains
+
+        async def stream(self, system, user):
+            seen[self.name] = user
+            yield "done\n"
+
+    for trains, expect in ((True, "SAFE"), (False, "FULL")):
+        seen.clear()
+        chain = ProviderChain([Rec("p", trains)])
+        [c async for c in chain.stream("s", "FULL", safe_user="SAFE")]
+        assert seen["p"] == expect
+    seen.clear()
+    [c async for c in ProviderChain([Rec("p", True)]).stream("s", "FULL")]
+    assert seen["p"] == "FULL"  # safe_user verilmediyse eski davranış

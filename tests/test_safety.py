@@ -53,3 +53,33 @@ def test_dangerous_launch_denied(a):
 
 def test_calc_launch_allowed():
     assert act("launch", "calc") == "allow"
+
+
+@pytest.mark.parametrize("t", ["kartım 4111111111111111", "4111 1111 1111 1111 son 12/30", "TC 12345678901"])
+def test_numbers_anywhere_denied(t):
+    assert act("type", t) == "deny"
+
+
+@pytest.mark.parametrize("t", ["1234567890", "2026", "05321234567", "merhaba"])
+def test_short_numbers_allowed(t):
+    assert act("type", t) == "allow"
+
+
+@pytest.mark.parametrize("k", ["win+r", "Win+X", "ctrl+alt+delete"])
+def test_more_dangerous_keys(k):
+    assert act("key", k) == "confirm"
+
+
+@pytest.mark.parametrize("u", ["javascript:alert(1)", "file:///c:/x", "data:text/html,x", "chrome://flags", "foo bar"])
+def test_non_http_open_denied(u):
+    assert act("open", u) == "deny"
+
+
+def test_schemeless_and_https_open_allowed():
+    assert act("open", "google.com") == "allow"
+    assert act("open", "https://a.com/x") == "allow"
+
+
+@pytest.mark.parametrize("a", ["cmd.exe", "PowerShell.exe"])
+def test_launch_exe_suffix_denied(a):
+    assert act("launch", a) == "deny"

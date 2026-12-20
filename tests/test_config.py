@@ -18,3 +18,14 @@ def test_wake_words_default_and_override():
 def test_defaults():
     s = load_settings({})
     assert s.push_to_talk_key == "f9" and s.chrome_port == 9222 and s.stt_model == "seda-v0.2"
+
+
+def test_load_dotenv(tmp_path):
+    import os
+    from kus_bakisi.config import load_dotenv
+    f = tmp_path / ".env"
+    f.write_text("# yorum\nGROQ_API_KEY=abc\nKUS_PTT_KEY = f8\nBOS=\n")
+    env = {"KUS_PTT_KEY": "f1"}
+    load_dotenv(f, env)
+    assert env["GROQ_API_KEY"] == "abc" and env["KUS_PTT_KEY"] == "f1"  # mevcut değer ezilmez
+    assert load_dotenv(tmp_path / "yok", env) is None

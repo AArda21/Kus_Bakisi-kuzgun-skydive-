@@ -91,3 +91,23 @@ def test_cache_lru(tmp_path):
     for k in "abc":
         c.put(k, [Command("done")])
     assert c.get("a") is None and c.get("c") == [Command("done")]
+
+
+class Rec:
+    def __init__(self, trains):
+        self.name, self.trains_on_data, self.user = "r", trains, None
+
+    async def stream(self, system, user):
+        self.user = user
+        yield "done\n"
+
+
+@pytest.mark.parametrize("trains", [True, False])
+async def test_screen_state_withheld_from_training_providers(tmp_path, trains):
+    p = Rec(trains)
+    planner = Planner(ProviderChain([p]), PlanCache(tmp_path / "c.json"))
+    st = ScreenState([TabInfo("Banka Girişi", "https://banka.example/hesap", True)], ["Gizli pencere"])
+    [c async for c in planner.plan("bir şey yap lütfen", st, failure="click A")]
+    assert "bir şey yap lütfen" in p.user and "click A" in p.user
+    leaked = "banka.example" in p.user or "Gizli pencere" in p.user
+    assert leaked is (not trains)

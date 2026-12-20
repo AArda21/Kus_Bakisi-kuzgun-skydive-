@@ -1,11 +1,44 @@
 # Kuş Bakışı
 
-Windows için sesle eller serbest bilgisayar kontrolü. Tasarım ve plan: `docs/superpowers/plans/`.
+Windows için sesle, eller serbest bilgisayar kontrolü. Basit komutlar modelsiz ve hızlı çalışır; karmaşık işleri ücretsiz modeller adım adım planlar. Tasarım ve plan: `docs/superpowers/plans/`.
 
-## Kurulum (Windows)
+## Kurulum (Windows 10/11, Python 3.11+)
 ```
 pip install -e .[dev,windows,audio]
-playwright install chromium   # yalnızca ayrı profil yolu için gerekmez; Chrome kendi kopyası kullanılır
-copy .env.example .env        # anahtarları doldur
+copy .env.example .env      # en az bir ücretsiz anahtar doldur (Groq önerilir)
 python -m kus_bakisi
 ```
+
+### Ses modeli (yerel, ücretsiz)
+1. Hugging Face'ten `seda-v0.2` modelini indir (repo adı: `atasoglu/seda-v0.2`; adı/sürümü kontrol et, değişmiş olabilir). Gerekli dosyalar: `encoder.int8.onnx`, `decoder.onnx`, `joiner.int8.onnx`, `tokens.txt` (+ isteğe bağlı `lm/rnnlm.int8.onnx`, `lm/2gram.fst`).
+2. Klasöre koy: `%LOCALAPPDATA%\KusBakisi\models\seda-v0.2\`. Aday modeller aynı `models\` altında kendi klasöründe durur (`seda-v0.2-tiny`, `zipformer-asr-turkish-v1`).
+3. Hangisi sende en iyisi: `python -m kus_bakisi.audio --bench` (12 komutu okursun, hata oranı ve süre yazar). Kazananı `.env` içine `STT_MODEL=<klasör adı>` yaz.
+4. Mikrofon denemesi: `python -m kus_bakisi.audio --demo`.
+
+### Chrome bağlantısı
+- Chrome 144+ ise: Chrome'da `chrome://inspect/#remote-debugging` aç, uzaktan hata ayıklamayı etkinleştir; ilk bağlanışta çıkan "İzin ver"i onayla. Günlük profilin kullanılır.
+- Olmazsa ya da eski Chrome'da: uygulama Chrome'u ayrı bir profille açar (`%LOCALAPPDATA%\KusBakisi\profile`); orada ilk seferde siteleri bir kez giriş yapman gerekir.
+- Hızlı deneme: `python -m kus_bakisi.executors.chrome --demo` (hangi yolun seçildiğini `mode=` olarak yazar).
+
+## Kullanım
+F9'a basılı tutup konuş ya da "kuş bakışı ..." diye başla (uyandırma sözü Türkçede doğrulanmadı; tanınmazsa F9 kullan).
+- "Google'a git, kedi videoları ara, ilk sonucu aç" (modelsiz)
+- "sekmeyi kapat", "aşağı kaydır", "hesap makinesini aç"
+- "Dur" her an durdurur. Ödeme, gönderme, silme, ayar, indirme gibi adımlarda "evet/hayır" ister (15 sn sessizlik = hayır).
+- Karmaşık cümleler ücretsiz model zincirine gider: Groq → Cerebras → NVIDIA → Gemini Flash-Lite → yerel Ollama. Gemini'ye sekme başlıkları/adresleri ve ekran görüntüsü gitmez.
+- Model adları sık değişir: `GROQ_MODEL`, `CEREBRAS_MODEL`, `NVIDIA_MODEL`, `GEMINI_MODEL` ortam değişkenleriyle değiştir.
+
+## Kuzgun AI'ye bağlama
+```python
+from kus_bakisi.api import KusBakisi
+app = KusBakisi()
+await app.start()
+report = await app.handle_text("Google'a git, kedi videoları ara")
+```
+`confirm` verilmezse riskli adımlar çalışmaz.
+
+## Bilinen sınırlar
+Parola/kart yazılmaz. Chrome dışı uygulamalarda yalnızca açma ve kısayol tuşu var. Görüntü tabanlı canlı izleme, kayıtlı iş akışları ve ChatGPT/Claude abonelik yolu ikinci aşamada. Kodun Windows/Chrome/mikrofon kısımları Linux'ta sahte nesnelerle test edildi; gerçek makinede ilk denemede ayar gerekebilir.
+
+## Test
+`pytest` (Linux ve Windows'ta çalışır, tarayıcı/mikrofon gerektirmez).

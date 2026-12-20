@@ -143,6 +143,8 @@ class ChromeExecutor:
     async def _dispatch(self, cmd: Command) -> StepResult:
         v, arg = cmd.verb, cmd.arg
         if v == "open":
+            if "://" not in arg:
+                arg = "https://" + arg
             page = await self._page()
             if page.url not in BLANK_URLS:
                 page = self._cur = await self._ctx.new_page()

@@ -53,3 +53,8 @@ def test_is_noise_true(t):
 def test_is_noise_false(t):
     from kus_bakisi.router import is_noise
     assert is_noise(t) is False
+
+
+@pytest.mark.parametrize("t", ["İlk SONUCU aç", "İLK SONUCU AÇ", "ilk sonucu aç"])
+def test_ordinal_uppercase(t):
+    assert route(t) == [Command("click_nth", "1")]

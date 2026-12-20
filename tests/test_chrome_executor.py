@@ -240,3 +240,11 @@ def test_read_devtools_active_port(tmp_path):
     f.write_text("9333\n/devtools/browser/abc-123\n")
     assert read_devtools_active_port(f) == "ws://127.0.0.1:9333/devtools/browser/abc-123"
     assert read_devtools_active_port(tmp_path / "yok") is None
+
+
+async def test_open_schemeless_gets_https():
+    ex, st = make()
+    await ex.connect()
+    st["ctxs"][0].pages[0].url = "about:blank"
+    await ex.run(Command("open", "github.com"))
+    assert st["ctxs"][0].pages[0].gotos == ["https://github.com"]
