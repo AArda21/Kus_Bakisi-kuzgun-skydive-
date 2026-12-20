@@ -7,4 +7,4 @@
 - [x] Karışık/dağınık Türkçe cümleyi anlama — tests/test_anlama.py (~45 durum) geçiyor
 - [x] Güvenlik kapıları bozulmadan — 807 passed, safety.py/confirm.py değişmedi, sır taraması temiz
 - [ ] README: kurulum + kullanım + sınırlar dürüstçe — güncel değil (HUD/--kontrol yok, "sekiz tur")
-- [ ] İş sonu tek cümle özet (ses/HUD) — yapılmadı
+- [x] İş sonu tek cümle özet (HUD) — summary.py + test_summary, 815 yeşil; sesli okuma bağlı değil

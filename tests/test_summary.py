@@ -39,3 +39,25 @@ def test_repeated_actions_collapse_and_cap():
 @pytest.mark.parametrize("status", ["ok", "failed"])
 def test_empty_steps_generic(status):
     assert summarize(status, "", [], action_name) in {"Yaptım.", "Yapamadım."}
+
+
+async def test_pipeline_reports_yaptim_without_content():
+    from tests.test_pipeline import FakePlanner, mk, yes
+    planner = FakePlanner([[Command("scroll", "down"), Command("open", "https://gizli-site.com/x"), Command("done")]])
+    p, _, _ = mk(planner)
+    r = await p.handle_text("sayfada bir şeyler yap lütfen", yes)
+    assert r.status == "ok" and r.message.startswith("Yaptım") and "gizli-site" not in r.message
+
+
+async def test_pipeline_denied_secret_text_keeps_reason_and_no_summary():
+    from tests.test_pipeline import FakePlanner, mk, yes
+    p, _, _ = mk(FakePlanner([[Command("done")]]))
+    r = await p.handle_text("parolam 1234 yaz", yes)
+    assert r.status == "denied" and not r.message.startswith("Yaptım")
+
+
+async def test_stop_word_message_is_not_overwritten():
+    from tests.test_pipeline import FakePlanner, mk, yes
+    p, _, _ = mk(FakePlanner([[Command("done")]]))
+    r = await p.handle_text("dur", yes)
+    assert r.message == "Durduruldu" and r.status == "stopped"

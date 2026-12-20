@@ -1,5 +1,15 @@
 # REVIEW (kontrolcü yazar; en yeni hüküm en üstte)
 
+## 2026-12-21 (gece 3) — Hüküm: KABUL (BACKLOG A: iş sonu özeti; trace/kırpılma maddeleri hariç)
+
+Kanıt: `python3 -m pytest -q` -> **815 passed** (e6d4df5, benim çalıştırdığım).
+- Sızıntı: summary.py özeti yalnızca `action_name` ile genel eylem adlarından kurar (`_ACTIONS`, yoksa "işlem"); yazılan metin/adres/pano girmez. Dış metin (not) `secret_reason`'dan geçer, parola/kart varsa boşa düşüp genel cümleye ("Yaptım."/"Yapamadım.") döner. 140 karakter kırpma var.
+- Pipeline kuralı: özet yalnızca `message in GENERIC_MESSAGES` (Tamam/Başarısız/boş) VE status ok/failed iken uygulanıyor; açıklayıcı not/cevap (ör. okunan yanıt, Spotify, hata açıklaması) ezilmiyor. `_emit("idle", ...)` artık özetlenmiş metinle çağrılıyor (sıra düzeltilmiş). Doğru.
+- 9 testin "Tamam" -> `status == "ok"` değişimi: ZAYIFLATMA DEĞİL, bilinçli ve gerekli. Mesaj artık "Yaptım: …" olduğundan "Tamam" doğrudan kırılırdı; status aynı sonucun daha sağlam (metinden bağımsız) ifadesi, `"Tamam" not in message` -> `status != "ok"` ise eşit ya da daha sıkı. Güvenlik/onay testlerine dokunulmadı. Küçük not: mesajın içeriğini artık yalnızca test_summary kanıtlıyor, pipeline entegrasyonunda "Yaptım" geçtiğini doğrulayan bir test yok (B ile birlikte 1 satırlık test eklenebilir, blokaj değil).
+- Hâlâ açık (BACKLOG A'nın diğer iki maddesi): hud-durumlar.png üst kırpılma düzeltmesi ve trace.py'nin bağlanması/iddianın düzeltilmesi bu committe YOK (DONE'da yalnızca özet var). B'nin başına taşındı; B bitmeden de olsa kapatılmalı (REVIEW "gece 2" madde 1-2).
+- Ses: özetin sesli okunması bağlanmadı (yalnızca HUD'a gidiyor); README/CHECKLIST'e "sesli" yazılmamalı.
+SKYDIVE SEVİYESİ: DUR YAZILMADI (README, Windows'ta gerçek deneme, ekranı görme eksik).
+
 ## 2026-12-21 (gece 2) — Hüküm: KABUL (HUD, anlama, kontrol, döngü algılama) + 3 DÜZELT notu
 
 Kapsam: 78f04be..HEAD (028c0ae): web arayüzü, hud.py (varsayılan), test_anlama, trace.py, döngü algılama, tur sınırı, --kontrol.
