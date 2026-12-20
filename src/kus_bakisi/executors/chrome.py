@@ -33,6 +33,12 @@ MEDIA_JS = """([action, value]) => { /*media*/
   else if (action === 'speed') v.playbackRate = value;
   return 'ok';
 }"""
+SELECTION_JS = "(window.getSelection() || '').toString().slice(0, 3000)"
+SOCIAL_LABELS = {
+    "like": r"^(?:bunu |bu videoyu )?beğen(?!me)\b|^like(?: this video| video)?\b",
+    "follow": r"^takip et\b|^follow\b|^abone ol\b|^subscribe\b",
+    "save": r"^kaydet\b|^save\b|^favorilere ekle\b|^add to favorites\b",
+}
 SCROLL_TOP_JS = "window.scrollTo({top: 0})"
 SCROLL_BOTTOM_JS = "window.scrollTo({top: document.documentElement.scrollHeight})"
 # Sonraki/önceki video tuşları: (ana makine, yol önekı) -> (sonraki, önceki). Yalnızca bilinen siteler.
@@ -316,6 +322,21 @@ class ChromeExecutor:
             res = await page.evaluate(MEDIA_JS, [action, float(value) if value else None])
             if res == "yok":
                 return StepResult(False, "sayfada oynatılan video bulunamadı")
+        elif v == "selection":
+            text = str(await (await self._page()).evaluate(SELECTION_JS) or "").strip()
+            if not text:
+                return StepResult(False, "seçili metin yok")
+            return StepResult(True, "", observation=f"Seçili metin: {text}")
+        elif v == "social":
+            import re as _re
+            page = await self._page()
+            loc = page.get_by_role("button", name=_re.compile(SOCIAL_LABELS[arg], _re.I))
+            for i in range(min(await loc.count(), 5)):
+                el = loc.nth(i)
+                if await el.is_visible():
+                    await el.click()
+                    return StepResult(True)
+            return StepResult(False, "düğme bulunamadı (site yapısı değişmiş olabilir)", retryable=False)
         elif v == "nav":
             page = await self._page()
             if arg == "back":

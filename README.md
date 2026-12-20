@@ -43,6 +43,19 @@ Tırnaksız “yaz …” ifadesinden sonra cümlenin geri kalanı dikte kabul e
 ### Medya ve gezinme
 "Sonraki/önceki video" (YouTube Shorts ve TikTok'ta ok tuşları, YouTube izleme sayfasında Shift+N/P), "duraklat", "oynat", "sesi kapat/aç", "10 saniye ileri/geri sar", "hızı 1.5 yap", "tam ekran" (sayfadaki `<video>`), "geri git", "ileri git", "yenile", "en alta/en üste git". Çıplak "durdur" işi keser; "videoyu durdur" videoyu duraklatır. Siteler: TikTok, Shorts, Reddit, Twitch, Netflix, LinkedIn, Haritalar, Drive, Takvim, Çeviri. TikTok/Shorts tuşları gerçek sitelerde DENENMEDİ; siteler tuş davranışını değiştirebilir.
 
+### Ek yetenekler (zamanlayıcı, kayıtlı işler, hesap işlemleri)
+
+- Pencere: "pencereyi sola/sağa yasla", "büyüt", "küçült" (Win+ok tuşları).
+- Ekrandaki metne göre: "Giriş yap yazanı tıkla", "lofi başlıklı videoyu aç".
+- Zamanlayıcı: "10 dakika sonra sesi kapat", "5 dakika sonra bana hatırlat: süt al", "zamanlayıcıları iptal et".
+  Yalnızca video/gezinme/adres açma ve uyarı zamanlanır (en çok 12 saat, 10 adet); "Dur" hepsini iptal eder.
+- Kayıtlı işler: "ders modunu kaydet: Google'a git, sesi kapat", "ders modunu çalıştır/sil", "kayıtlı işleri listele".
+  Kayıtlı cümle normal hattan geçer; tüm güvenlik/onay kuralları geçerlidir. Hassas içerik kaydedilmez.
+- Seçili metin: "seçili yazıyı çevir/açıkla" (salt-okuma modu).
+- Hesap işlemleri: "beğen", "takip et/abone ol", "kaydet" — HER ZAMAN onay ister. Düğme adları gerçek sitelerde DOĞRULANMADI.
+
+> Bunların hepsi yalnızca sahte nesnelerle test edildi; Windows/gerçek siteler okulda denenmeli.
+
 ## Sınırlar ve gizlilik
 
 - `KUS_VISION` varsayılan olarak kapalıdır. Görsel mod için `KUS_VISION=1` ve uyumlu bir görsel sağlayıcı gerekir. `GROQ_VISION_MODEL` veya `NVIDIA_VISION_MODEL` ile hesapta kullanılabilen model seçilebilir. Mevcut model adları, ücretsiz kotalar ve hizmetlerin güncel veri politikaları doğrulanmadı.

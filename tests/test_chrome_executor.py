@@ -63,6 +63,12 @@ class Page:
         self.active_id = "first"
         self.disposed = False
         self.media_calls, self.media_result, self.navs, self.scrolled = [], "ok", [], []
+        self.role_map, self.selection = {}, ""
+
+    def get_by_role(self, role, name=None):
+        import re
+        key = "like" if name is not None and name.search("Beğen") else "follow" if name is not None and name.search("Takip et") else "save"
+        return Loc(self.role_map.get(key, []))
 
     async def go_back(self, **kw):
         self.navs.append("back")
@@ -104,6 +110,8 @@ class Page:
         if "/*media*/" in js:
             self.media_calls.append(arg)
             return self.media_result
+        if "getSelection" in js:
+            return self.selection
         if "scrollTo" in js:
             self.scrolled.append(js)
             return None

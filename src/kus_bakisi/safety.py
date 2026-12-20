@@ -104,6 +104,22 @@ def check(cmd: Command) -> Decision:
             ok = 0.25 <= float(a.split()[1]) <= 4
         if not ok:
             return Decision("deny", "geçersiz medya komutu")
+    elif cmd.verb == "social":
+        if arg.strip() not in {"like", "follow", "save"}:
+            return Decision("deny", "geçersiz hesap işlemi")
+        return Decision("confirm", f"hesabında işlem yapılacak: {arg.strip()}")
+    elif cmd.verb == "later":
+        m = re.fullmatch(r"(\d{1,5}) (media|nav|open|notify) ?(.*)", arg.strip(), re.S)
+        if not m or not 1 <= int(m.group(1)) <= 43200:
+            return Decision("deny", "geçersiz zamanlama (en çok 12 saat; yalnızca video, gezinme, adres açma ve uyarı)")
+        inner = check(Command(m.group(2), m.group(3).strip()))
+        if inner.action != "allow":
+            return Decision("deny", "zamanlanan işlem onay gerektiriyor ya da izin verilmiyor")
+        if m.group(2) == "notify" and (not m.group(3).strip() or len(m.group(3)) > 120):
+            return Decision("deny", "geçersiz hatırlatma metni")
+    elif cmd.verb == "notify":
+        if not arg.strip() or len(arg) > 120 or secret_reason(arg):
+            return Decision("deny", "geçersiz hatırlatma metni")
     elif cmd.verb == "nav":
         if arg.strip() not in {"back", "forward", "reload", "top", "bottom"}:
             return Decision("deny", "geçersiz gezinme komutu")

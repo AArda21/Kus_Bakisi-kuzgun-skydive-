@@ -16,6 +16,7 @@ from .providers import build_chain, build_vision_chain
 from .vision import VisionFallback, default_screenshot
 from .router import route
 from .executors.native import NativeExecutor, WindowsBackend
+from .workflows import Workflows
 from .spotify import SpotifyAuth, SpotifyClient, SpotifyExecutor, TokenStore
 from .state import StateWatcher
 
@@ -40,7 +41,7 @@ class KusBakisi:
             (lambda: SpotifyClient(SpotifyAuth(cid, f"http://127.0.0.1:{port}/callback", TokenStore(), port=port)))
             if cid else None)
         self.pipeline = Pipeline(route, planner, Dispatcher(self.chrome, self.windows, self.spotify, self.native), self.watcher, on_event,
-                                 vision=vision, screenshot_fn=default_screenshot)
+                                 vision=vision, screenshot_fn=default_screenshot, workflows=Workflows(base / "isler.json"))
 
     @staticmethod
     def _make_native():

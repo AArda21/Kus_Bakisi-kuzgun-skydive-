@@ -65,6 +65,18 @@ NAV_PHRASES = {
     "sayfanın başına git": "top", "en üste git": "top", "en başa git": "top", "yukarı çık": "top",
     "sayfanın sonuna git": "bottom", "en alta git": "bottom", "en sona git": "bottom",
 }
+SOCIAL_PHRASES = {
+    "beğen": "like", "videoyu beğen": "like", "bunu beğen": "like", "gönderiyi beğen": "like",
+    "takip et": "follow", "hesabı takip et": "follow", "abone ol": "follow", "kanala abone ol": "follow",
+    "videoyu kaydet": "save", "favorilere ekle": "save", "gönderiyi kaydet": "save",
+}
+SNAP_PHRASES = {
+    "pencereyi sola yasla": "win+left", "pencereyi sağa yasla": "win+right",
+    "pencereyi büyüt": "win+up", "pencereyi küçült": "win+down",
+}
+_UNITS = {"saniye": 1, "sn": 1, "dakika": 60, "dk": 60, "saat": 3600}
+_TIMER = re.compile(r"^(\d{1,3}) (saniye|sn|dakika|dk|saat) sonra (.+)$", re.I | re.S)
+_REMIND = re.compile(r"^(?:bana |beni )?(?:hatırlat|uyar)(?:\s*[:,]\s*(.+))?$", re.I | re.S)
 _SEEK = re.compile(r"^(\d{1,3}) (?:saniye|sn) (ileri|geri)(?: sar)?$")
 _SPEED = re.compile(r"^hız[ıi]? (\d)(?: (\d{1,2}))?(?: yap| olsun)?$")
 OPEN_VERBS = {"git", "gir", "aç", "ac", "gidelim", "girelim", "gitsene", "girsene", "açsana", "geç", "başlat"}
@@ -90,7 +102,7 @@ _STOP = {"dur", "iptal", "bırak", "stop", "vazgeç", "durdur"}
 
 
 _READ_REQUEST = re.compile(
-    r"\b(?:ozetle(?:r|yin|sene|yebilir)?|oku(?:r|yun|sana|yabilir)?|bul(?:ur|un|sana|abilir)?|ozetini cikar)\b"
+    r"\b(?:ozetle(?:r|yin|sene|yebilir)?|oku(?:r|yun|sana|yabilir)?|bul(?:ur|un|sana|abilir)?|ozetini cikar|cevir(?:ir|in|sene|ebilir)?|acikla(?:r|yin|sana|yabilir)?)\b"
 )
 
 
@@ -223,6 +235,15 @@ def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | No
         return Command("click_name", " ".join(toks[:-2])), last_site
     if len(toks) >= 3 and toks[-1] in {"geç", "geçsene"} and toks[-2].startswith("pencere"):
         return Command("focus_window", " ".join(toks[:-2])), last_site
+    if norm in SOCIAL_PHRASES:
+        return Command("social", SOCIAL_PHRASES[norm]), last_site
+    if norm in SNAP_PHRASES:
+        return Command("key", SNAP_PHRASES[norm]), last_site
+    if len(toks) >= 3 and toks[-1] in {"aç", "tıkla", "seç", "bas"}:
+        if toks[-2] in {"yazanı", "yazana", "yazan"}:
+            return Command("click", " ".join(toks[:-2])), last_site
+        if len(toks) >= 4 and toks[-3] == "başlıklı" and toks[-2].startswith(("video", "bağlantı", "link", "yazı")):
+            return Command("click", " ".join(toks[:-3])), last_site
     if norm in MEDIA_PHRASES:
         return Command("media", MEDIA_PHRASES[norm]), last_site
     if norm in NAV_PHRASES:
@@ -257,6 +278,19 @@ def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | No
 
 
 def route(text: str) -> list[Command] | None:
+    if normalize(text) in {"zamanlayıcıları iptal et", "hatırlatıcıları iptal et", "zamanlayıcıyı iptal et"}:
+        return [Command("timers_cancel")]
+    tm = _TIMER.match(text.strip())
+    if tm:
+        secs = int(tm.group(1)) * _UNITS[tr_lower(tm.group(2))]
+        rest = tm.group(3).strip()
+        rm = _REMIND.match(rest)
+        if rm:
+            return [Command("later", f"{secs} notify {(rm.group(1) or 'Süre doldu').strip()}")]
+        inner = route(rest)
+        if inner and len(inner) == 1 and inner[0].verb in {"media", "nav", "open"}:
+            return [Command("later", f"{secs} {inner[0].verb} {inner[0].arg}")]
+        return None
     cmds: list[Command] = []
     last_site: str | None = None
     for raw in _parts(text):

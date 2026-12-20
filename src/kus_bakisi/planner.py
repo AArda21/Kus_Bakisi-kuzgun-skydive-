@@ -40,6 +40,8 @@ click_name <ad>       ekrandaki düğme/öğeyi adıyla bul ve tıkla (Windows U
 click_at <x> <y>      ekran pikseline tıkla (double_click_at, right_click_at, mouse_move aynı biçim)
 media next|prev|play|pause|toggle|mute|unmute|fullscreen|seek <±sn>|speed <x>   videoyu kontrol et (Shorts/TikTok/YouTube/genel <video>)
 nav back|forward|reload|top|bottom   tarayıcı gezinmesi
+selection             tarayıcıda seçili metni gözlem olarak getirir (çeviri/özet/açıklama için)
+social like|follow|save  beğen/takip et-abone ol/kaydet (her zaman kullanıcı onayı ister)
 look                  ekran görüntüsüne bak ve gerekli adımları ekran modeline yazdır (yalnızca başka yol yoksa)
 drag <x1> <y1> <x2> <y2>  sürükle-bırak
 wheel up|down [adet]  fare tekerleği (Chrome dışı uygulamalar için)

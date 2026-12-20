@@ -38,3 +38,4 @@ Aşağıdakiler Windows’ta test edilmedi. Linux Chromium denemesinde yalnızca
 2. Sahte verilerle Chrome parola alanı ve UIA odak değişimini dene. Parola alanına yazmamalı, hedef değişirse onay geçersiz olmalı.
 3. Süre ölçümü: aynı komutu metinle ve F9 ile ver; STT / Chrome gecikmesini ayır.
 4. Bunlar geçmeden gerçek hesapta işlem deneme.
+- Ek yetenekler (yaslama, metne göre tıkla, zamanlayıcı, kayıtlı işler, selection, social) eklendi; 618 test. Gerçek sitelerde sosyal düğme etiketleri doğrulanmadı.

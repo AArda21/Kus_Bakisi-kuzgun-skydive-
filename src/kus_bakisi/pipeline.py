@@ -5,11 +5,12 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Literal
 
-from .commands import Command, format_command
+from .commands import Command, format_command, parse_line
 from .executors import StepResult
 from .providers import AllProvidersFailed, ProviderError
 from .router import is_noise, is_read_only, is_stop_word, only_dictated_reads
 from .safety import Decision, check, secret_reason
+from .workflows import parse_workflow_command
 from .textnorm import normalize
 from .vision import ScreenCapture
 
@@ -17,6 +18,7 @@ Confirm = Callable[[str], Awaitable[bool]]
 NO_MODEL_MSG = "Model şu an yok, yalnızca basit komutlar çalışır"
 MAX_ROUNDS = 8
 MAX_STEPS = 20
+MAX_TIMERS = 10
 MAX_LOOK_STEPS = 8
 MAX_RETRIES = 2
 # Bunları yinelemek yinelenen gönderime veya veri değişikliğine yol açabilir.
@@ -66,6 +68,14 @@ async def inspect_target(pre, cmd):
         return Decision("deny", "hedef denetlenemedi")
 
 
+def _human(secs: int) -> str:
+    if secs % 3600 == 0:
+        return f"{secs // 3600} saat"
+    if secs % 60 == 0:
+        return f"{secs // 60} dakika"
+    return f"{secs} saniye"
+
+
 @dataclass
 class RunReport:
     steps: list[tuple[Command, StepResult]] = field(default_factory=list)
@@ -77,14 +87,24 @@ class RunReport:
 
 class Pipeline:
     def __init__(self, router, planner, dispatcher, watcher, on_event: Callable[[str, str], None] | None = None,
-                 vision=None, screenshot_fn=None):
+                 vision=None, screenshot_fn=None, sleep=asyncio.sleep, workflows=None):
         self.router, self.planner, self.dispatcher, self.watcher = router, planner, dispatcher, watcher
         self.vision, self.screenshot_fn = vision, screenshot_fn
         self._on_event = on_event
         self._stop = asyncio.Event()
         self._active: asyncio.Task | None = None
+        self._sleep, self.workflows = sleep, workflows
+        self.timers: dict[int, asyncio.Task] = {}
+        self._timer_seq = 0
+        self._in_workflow = False
+
+    def cancel_timers(self) -> None:
+        for t in self.timers.values():
+            t.cancel()
+        self.timers.clear()
 
     def stop(self) -> None:
+        self.cancel_timers()
         self._stop.set()
         if self._active is not None and self._active is not asyncio.current_task():
             self._active.cancel()
@@ -173,7 +193,39 @@ class Pipeline:
             status = "failed"
         return RunReport(steps, source, stopped, message, status)
 
+    async def _workflow(self, wf, text, confirm, steps, notes, force_read_only):
+        kind, name, body = wf
+        store = self.workflows
+        if store is None:
+            notes.append("Kayıtlı işler kapalı.")
+            return "none", "failed"
+        if kind == "list":
+            names = store.names()
+            notes.append("Kayıtlı işler: " + ", ".join(names) if names else "Kayıtlı iş yok.")
+            return "none", "ok"
+        if kind == "save":
+            ok = store.save(name, body)
+            notes.append(f"'{name}' kaydedildi." if ok else "Kaydedilemedi (hassas içerik, çok uzun ya da iç içe iş olamaz).")
+            return "none", "ok" if ok else "failed"
+        if kind == "delete":
+            ok = store.delete(name)
+            notes.append(f"'{name}' silindi." if ok else f"'{name}' bulunamadı.")
+            return "none", "ok" if ok else "failed"
+        saved = store.get(name)
+        if saved is None:
+            notes.append(f"'{name}' bulunamadı.")
+            return "none", "failed"
+        self._in_workflow = True
+        try:
+            return await self._execute(saved, confirm, steps, notes, force_read_only)
+        finally:
+            self._in_workflow = False
+
     async def _execute(self, text, confirm, steps, notes, force_read_only):
+        if not self._in_workflow and not force_read_only:
+            wf = parse_workflow_command(text)
+            if wf is not None:
+                return await self._workflow(wf, text, confirm, steps, notes, force_read_only)
         self._read_only = force_read_only or is_read_only(text)
         cmds = self.router(text)
         if self._read_only and not force_read_only:
@@ -207,7 +259,7 @@ class Pipeline:
         if len(steps) >= MAX_STEPS and cmd.verb != "done":
             notes.append(f"Adım sınırına ({MAX_STEPS}) ulaşıldı.")
             return "limit"
-        if self._read_only and cmd.verb not in {"read", "list_controls", "look", "answer", "done"}:
+        if self._read_only and cmd.verb not in {"read", "selection", "list_controls", "look", "answer", "done"}:
             notes.append("Salt okuma modunda bu işleme izin verilmedi.")
             steps.append((Command(cmd.verb), StepResult(False, "salt okuma")))
             return "denied"
@@ -260,6 +312,8 @@ class Pipeline:
         self._emit("working", action_name(cmd) if private else format_command(cmd))
         if cmd.verb == "look":
             return await self._look(confirm, steps, notes)
+        if cmd.verb in {"later", "notify", "timers_cancel"}:
+            return self._timer_step(cmd, steps, notes)
         if cmd.verb == "wait":
             try:
                 await asyncio.wait_for(self._stop.wait(), float(cmd.arg))
@@ -284,6 +338,46 @@ class Pipeline:
             notes.append(explain(cmd, res.detail))
             return "failed"
         return "ok"
+
+    def _timer_step(self, cmd: Command, steps, notes) -> str:
+        if cmd.verb == "timers_cancel":
+            self.cancel_timers()
+            notes.append("Zamanlayıcılar iptal edildi.")
+        elif cmd.verb == "notify":
+            self._emit("alert", cmd.arg)
+            notes.append(cmd.arg)
+        else:
+            self.timers = {k: t for k, t in self.timers.items() if not t.done()}
+            if len(self.timers) >= MAX_TIMERS:
+                notes.append(f"Zamanlayıcı sınırına ({MAX_TIMERS}) ulaşıldı.")
+                steps.append((cmd, StepResult(False, "zamanlayıcı sınırı")))
+                return "failed"
+            secs, _, rest = cmd.arg.partition(" ")
+            inner = parse_line(rest)
+            if inner is None:
+                return "failed"
+            self._timer_seq += 1
+            self.timers[self._timer_seq] = asyncio.create_task(self._fire(float(secs), inner))
+            notes.append(f"{_human(int(secs))} sonra yapılacak.")
+        steps.append((cmd, StepResult(True)))
+        return "ok"
+
+    async def _fire(self, delay: float, inner: Command) -> None:
+        try:
+            await self._sleep(delay)
+            if inner.verb == "notify":
+                self._emit("alert", inner.arg)
+                return
+            if check(inner).action != "allow":
+                return
+            pre = getattr(self.dispatcher, "preflight", None)
+            if pre is not None and (await pre(inner)).action != "allow":
+                return
+            await self.dispatcher.run(inner)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            self._emit("idle", "Zamanlanmış işlem yapılamadı.")
 
     async def _look(self, confirm: Confirm, steps, notes, failures: int = 0) -> str:
         """Yeni gözlem başına tek eylem. Hatalar tur ve adım bütçesini sıfırlamaz."""
