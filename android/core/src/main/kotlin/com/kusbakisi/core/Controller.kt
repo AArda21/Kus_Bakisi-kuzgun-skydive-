@@ -55,7 +55,7 @@ class Controller(
     }
     @Volatile private var stopped = false
 
-    companion object { const val MAX_TIMERS = 10; const val MAX_STEPS = 20; const val MAX_AUTO_SWIPES = 600 }
+    companion object { const val MAX_TIMERS = 10; const val MAX_STEPS = 20; const val MAX_AUTO_SWIPES = 600; const val LONG_WORDS = 6 }
     private var auto: Job? = null
     val autoSwiping: Boolean get() = auto?.isActive == true
 
@@ -74,11 +74,17 @@ class Controller(
         if (router.clean(text).isEmpty()) return            // yalnızca kendi sesimizin yankısı: sessizce yoksay
         val past = history.toList()
         remember("Sen: ${text.take(200)}")
-        var cmds = router.route(text)
-        if (cmds == null && agentReady() && runAgent(text, past)) return
-        if (cmds == null && planner != null) {
-            NetLog.last = ""
-            cmds = try { planner.plan(text, past) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        // Uzun/karışık cümlelerde önce yapay zekâ anlasın; kısa net komutlar modelsiz ve anında.
+        val long = Text.normalize(router.clean(text)).split(" ").size > LONG_WORDS
+        val aiAvailable = agentReady() || planner != null
+        var cmds = if (long && aiAvailable) null else router.route(text)
+        if (cmds == null) {
+            if (agentReady() && runAgent(text, past)) return
+            if (planner != null) {
+                NetLog.last = ""
+                cmds = try { planner.plan(text, past) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            }
+            if (cmds == null && long) cmds = router.route(text)
         }
         if (cmds == null) cmds = router.guess(text)
         if (cmds == null) {

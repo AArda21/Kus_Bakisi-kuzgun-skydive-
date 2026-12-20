@@ -46,6 +46,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.isActive
 import org.json.JSONArray
 import java.util.Locale
 
@@ -116,14 +117,11 @@ class MainActivity : Activity() {
     private lateinit var input: EditText
     private lateinit var mic: TextView
     private lateinit var handsSwitch: Switch
-    private lateinit var controller: Controller
-    private val router = Router()
-    private var current: Job? = null
     private var recognizer: SpeechRecognizer? = null
-    private var tts: TextToSpeech? = null
     private var listening = false
-    private var handsFree = false
-    private val prefs by lazy { getSharedPreferences("kus", MODE_PRIVATE) }
+    private var oneShot: Job? = null
+    private val prefs get() = Brain.prefs
+    private fun hasGroq() = Brain.key("groq_key").isNotBlank()
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun round(color: Int, r: Int, stroke: Int? = null) = GradientDrawable().apply {
@@ -132,39 +130,37 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        Brain.init(this)
         window.statusBarColor = C.BG; window.navigationBarColor = C.BG
-        tts = TextToSpeech(this) { st ->
-            if (st == TextToSpeech.SUCCESS) {
-                tts?.language = Locale("tr", "TR")
-                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(id: String?) {}
-                    override fun onDone(id: String?) { ui.postDelayed({ maybeListen() }, 250) }
-                    @Deprecated("") override fun onError(id: String?) { ui.post { maybeListen() } }
-                })
-            }
-        }
-        val key = { k: String -> { prefs.getString(k, "") ?: "" } }
-        controller = Controller(router, PhonePlatform(applicationContext, router), PrefsNotes(this), scope, ::ask, ::say,
-            speak = ::speak,
-            usage = PrefsUsage(this), workflows = PrefsWorkflows(this),
-            planner = ChainPlanner(listOf(GeminiPlanner(key("gemini_key")), LlmPlanner(key("groq_key")))),
-            agentModel = GroqChat(key("groq_key")))
         setContentView(buildUi())
         val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (android.os.Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
         requestPermissions(perms.toTypedArray(), 1)
-        bot("Merhaba! Ne yapayım? Örnek: “TikTok'a git, ben dur diyene kadar kaydır”, “sağa kaydır”, “YouTube'dan enes batur aç”, “ekranda ne var”.")
+        if (Brain.log.isEmpty()) Brain.note("Merhaba! Benimle normal konuşur gibi konuş. Örnek: “TikTok'a gir, ben dur diyene kadar kaydır”, “YouTube'u aç ama önce sesi biraz kıs”, “ekranda ne var”.")
+        else Brain.log.forEach { bubble(it.second, it.first) }
     }
 
-    override fun onResume() { super.onResume(); refreshStatus() }
-    override fun onDestroy() { scope.cancel(); recognizer?.destroy(); tts?.shutdown(); super.onDestroy() }
+    override fun onResume() {
+        super.onResume(); refreshStatus()
+        Brain.onMessage = { mine, t -> bubble(t, mine) }
+        Brain.onLive = { s -> if (s == null) { if (!listening) live.visibility = View.GONE } else { live.text = s; live.visibility = View.VISIBLE } }
+        Brain.dialogAsker = ::dialog
+        handsSwitch.isChecked = ListenService.running || handsFreeLocal
+    }
+
+    override fun onPause() {
+        super.onPause()
+        Brain.onMessage = null; Brain.onLive = null; Brain.dialogAsker = null
+    }
+
+    override fun onDestroy() { scope.cancel(); recognizer?.destroy(); super.onDestroy() }
 
     private fun refreshStatus() {
         val on = KusService.instance != null
         val ai = when {
-            !(prefs.getString("groq_key", "").isNullOrBlank()) -> " · Yapay zekâ: ekranı görerek (Groq)"
-            !(prefs.getString("gemini_key", "").isNullOrBlank()) -> " · Yapay zekâ: Gemini"
-            else -> " · Yapay zekâ kapalı"
+            hasGroq() -> " · En iyi mod: Whisper + ekranı gören yapay zekâ"
+            Brain.key("gemini_key").isNotBlank() -> " · Yapay zekâ: Gemini"
+            else -> " · Yapay zekâ kapalı (⚙)"
         }
         statusText.text = (if (on) "Telefon kontrolü açık" else "Kontrol kapalı — dokun ve aç") + ai
         (statusDot.background as GradientDrawable).setColor(if (on) C.OK else C.WARN)
@@ -173,8 +169,6 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- arayüz
     private fun buildUi(): View {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(C.BG); setPadding(dp(16), dp(20), dp(16), dp(12)) }
-
-        // Başlık
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         header.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -193,52 +187,41 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
         root.addView(header)
 
-        // Sohbet
         scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
         chat = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, dp(12)) }
         scroll.addView(chat)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        // Canlı döküm
         live = TextView(this).apply { textSize = 15f; setTextColor(C.ACCENT); setPadding(dp(4), 0, dp(4), dp(6)); visibility = View.GONE }
         root.addView(live)
 
-        // Hızlı komutlar
         val chips = LinearLayout(this)
         for (c in listOf("Ekranda ne var", "Sonraki video", "Dur diyene kadar kaydır", "Sağa kaydır", "Sola kaydır",
                 "Ana ekran", "Geri", "Feneri aç", "Saat kaç", "Modlarımı listele", "Ne açayım")) {
             chips.addView(TextView(this).apply {
                 text = c; textSize = 13f; setTextColor(C.TEXT); setPadding(dp(14), dp(8), dp(14), dp(8))
-                background = round(C.CARD, 18, C.LINE); setOnClickListener { send(c) }
+                background = round(C.CARD, 18, C.LINE); setOnClickListener { Brain.send(c) }
             }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
         }
         root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) },
             LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
 
-        // Yazı kutusu
         val inRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; background = round(C.CARD, 24, C.LINE); setPadding(dp(16), 0, dp(6), 0) }
         input = EditText(this).apply {
-            hint = "Komut yaz…"; setHintTextColor(C.DIM); setTextColor(C.TEXT); background = null; textSize = 16f
+            hint = "Bir şey yaz ya da konuş…"; setHintTextColor(C.DIM); setTextColor(C.TEXT); background = null; textSize = 16f
             imeOptions = EditorInfo.IME_ACTION_SEND; inputType = InputType.TYPE_CLASS_TEXT; setSingleLine(true)
-            setOnEditorActionListener { _, _, _ -> send(text.toString()); text.clear(); true }
+            setOnEditorActionListener { _, _, _ -> Brain.send(text.toString()); text.clear(); true }
         }
         inRow.addView(input, LinearLayout.LayoutParams(0, dp(48), 1f))
         inRow.addView(TextView(this).apply {
             text = "➤"; textSize = 18f; setTextColor(C.ACCENT); gravity = Gravity.CENTER
-            setOnClickListener { send(input.text.toString()); input.text.clear() }
+            setOnClickListener { Brain.send(input.text.toString()); input.text.clear() }
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
         root.addView(inRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
 
-        // Alt sıra: eller serbest | mikrofon | dur
         val bottom = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val hf = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-        handsSwitch = Switch(this).apply {
-            setOnCheckedChangeListener { _, on ->
-                handsFree = on
-                if (on) { bot("Eller serbest açık: konuşmanı sürekli dinliyorum. “Dur” deyince durur."); maybeListen() }
-                else { recognizer?.cancel(); setListening(false) }
-            }
-        }
+        handsSwitch = Switch(this).apply { setOnCheckedChangeListener { _, on -> setHandsFree(on) } }
         hf.addView(handsSwitch)
         hf.addView(TextView(this).apply { text = "Eller serbest"; textSize = 11f; setTextColor(C.DIM) })
         bottom.addView(hf, LinearLayout.LayoutParams(0, -2, 1f))
@@ -246,13 +229,13 @@ class MainActivity : Activity() {
             text = "🎤"; textSize = 34f; gravity = Gravity.CENTER
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(C.ACCENT_DARK) }
             elevation = dp(6).toFloat()
-            setOnClickListener { if (listening) { recognizer?.stopListening() } else listen() }
+            setOnClickListener { micPressed() }
         }
         bottom.addView(FrameLayout(this).apply { addView(mic, FrameLayout.LayoutParams(dp(84), dp(84), Gravity.CENTER)) },
             LinearLayout.LayoutParams(0, dp(92), 1f))
         bottom.addView(TextView(this).apply {
             text = "DUR"; textSize = 15f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-            background = round(C.STOP, 26); setOnClickListener { send("dur") }
+            background = round(C.STOP, 26); setOnClickListener { Brain.send("dur") }
         }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { leftMargin = dp(18) })
         root.addView(bottom)
         return root
@@ -265,85 +248,69 @@ class MainActivity : Activity() {
             background = round(if (mine) C.USER else C.CARD, 18)
             maxWidth = (resources.displayMetrics.widthPixels * 0.8).toInt()
         }
-        val lp = LinearLayout.LayoutParams(-2, -2).apply { gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(6) }
-        chat.addView(tv, lp)
+        chat.addView(tv, LinearLayout.LayoutParams(-2, -2).apply { gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(6) })
         while (chat.childCount > 120) chat.removeViewAt(0)
         scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 
-    private fun bot(msg: String) = ui.post { bubble(msg, false) }
-
-    // ---------------------------------------------------------------- konuşma
-    private fun say(msg: String) {
-        ui.post {
-            val step = msg.startsWith("→")
-            bubble(msg, false)
-            if (!step && !msg.startsWith("(")) speak(msg)
-        }
-    }
-
-    private fun speak(msg: String) {
-        ui.post { tts?.speak(msg.take(200), TextToSpeech.QUEUE_FLUSH, null, "kus${System.nanoTime()}") }
-    }
-
-    private fun send(text: String) {
-        val t = text.trim()
-        if (t.isEmpty()) return
-        bubble(t, true)
-        if (router.isStop(t)) { controller.stop(); current?.cancel(); tts?.stop(); say("Durdum."); return }
-        current?.cancel()
-        val thinking = Runnable { live.text = "Düşünüyorum…"; live.visibility = View.VISIBLE }
-        ui.postDelayed(thinking, 400)
-        current = scope.launch {
-            try { controller.handle(t) } finally { ui.removeCallbacks(thinking); if (!listening) live.visibility = View.GONE }
-            ui.postDelayed({ maybeListen() }, 600)
-        }
-    }
-
-    /** Riskli işlerde Evet/Hayır sorar; 15 sn cevap yoksa HAYIR sayılır. */
-    private suspend fun ask(reason: String): Boolean = withContext(Dispatchers.Main) {
-        speak("Onay gerekli. $reason")
-        withTimeoutOrNull(15_000) {
-            suspendCancellableCoroutine { cont ->
-                val d = AlertDialog.Builder(this@MainActivity).setTitle("Onay gerekli").setMessage("$reason\n\nDevam edilsin mi?")
-                    .setPositiveButton("Evet") { _, _ -> if (cont.isActive) cont.resume(true) {} }
-                    .setNegativeButton("Hayır") { _, _ -> if (cont.isActive) cont.resume(false) {} }
-                    .setOnCancelListener { if (cont.isActive) cont.resume(false) {} }.create()
-                d.show()
-                cont.invokeOnCancellation { d.dismiss() }
-            }
-        } ?: false
+    private suspend fun dialog(reason: String): Boolean? = suspendCancellableCoroutine { cont ->
+        val d = AlertDialog.Builder(this).setTitle("Onay gerekli").setMessage("$reason\n\nDevam edilsin mi? (Sesle “evet” / “hayır” da diyebilirsin.)")
+            .setPositiveButton("Evet") { _, _ -> if (cont.isActive) cont.resume(true) {} }
+            .setNegativeButton("Hayır") { _, _ -> if (cont.isActive) cont.resume(false) {} }
+            .setOnCancelListener { if (cont.isActive) cont.resume(false) {} }.create()
+        d.show()
+        cont.invokeOnCancellation { ui.post { d.dismiss() } }
     }
 
     // ---------------------------------------------------------------- ayarlar
     private fun settings() {
         fun field(h: String, k: String) = EditText(this).apply {
-            hint = if ((prefs.getString(k, "") ?: "").isBlank()) h else "$h — kayıtlı ✓"
+            hint = if (Brain.key(k).isBlank()) h else "$h — kayıtlı ✓"
             setSingleLine(true); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
         }
+        val q = field("Groq anahtarı (önerilen)", "groq_key")
         val g = field("Gemini anahtarı", "gemini_key")
-        val q = field("Groq anahtarı", "groq_key")
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0)
             addView(TextView(context).apply {
                 textSize = 13f
-                text = "• Gemini (aistudio.google.com, ücretsiz): serbest cümleleri anlar. Ona yalnızca söylediğin cümle gider.\n" +
-                    "• Groq (console.groq.com, ücretsiz): ekranı görerek adım adım iş yapan ajan. Ekrandaki yazılar yalnızca buna gider (verini eğitimde kullanmayan sağlayıcı); parola alanları hiç okunmaz.\n" +
+                text = "• Groq (console.groq.com, ücretsiz) — ÖNERİLEN: sesini Whisper ile çok daha doğru yazıya döker, arka planda dinler, ekranı görerek her uygulamada iş yapar. Groq verini eğitimde kullanmaz.\n" +
+                    "• Gemini (aistudio.google.com, ücretsiz): yedek olarak serbest cümleleri anlar; ona yalnızca söylediğin cümle gider, ekran asla gitmez.\n" +
                     "Boş bırakılan alan değişmez; silmek için tek boşluk yaz."
             })
-            addView(g); addView(q)
+            addView(q); addView(g)
         }
         AlertDialog.Builder(this).setTitle("Ayarlar").setView(box)
             .setPositiveButton("Kaydet") { _, _ ->
                 val e = prefs.edit()
                 for ((f, k) in listOf(g to "gemini_key", q to "groq_key")) { val raw = f.text.toString(); if (raw.isNotEmpty()) e.putString(k, raw.trim()) }
-                e.apply(); refreshStatus(); bot("Kaydedildi.")
+                e.apply(); refreshStatus(); Brain.note("Kaydedildi.")
             }
             .setNeutralButton("Erişilebilirlik") { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             .setNegativeButton("Kapat", null).show()
     }
 
     // ---------------------------------------------------------------- dinleme
+    private var handsFreeLocal = false
+
+    private fun micOk(): Boolean {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return true
+        Brain.note("Mikrofon izni gerekli."); requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1); return false
+    }
+
+    private fun setHandsFree(on: Boolean) {
+        if (on && !micOk()) { handsSwitch.isChecked = false; return }
+        if (hasGroq()) {
+            handsFreeLocal = false
+            if (on && !ListenService.running) { ListenService.start(this); Brain.note("Eller serbest açık: başka uygulamadayken de dinliyorum. Videonun ve kendi sesimi süzüyorum. Bildirimden ya da burada kapatabilirsin.") }
+            if (!on && ListenService.running) ListenService.stop(this)
+        } else {
+            handsFreeLocal = on
+            if (on) { Brain.note("Eller serbest (basit mod): bu ekran açıkken dinliyorum. Arka planda ve daha doğru dinleme için ⚙'den Groq anahtarı gir."); maybeListen() }
+            else { recognizer?.cancel(); setListening(false) }
+        }
+    }
+
     private fun setListening(on: Boolean) {
         listening = on
         (mic.background as GradientDrawable).setColor(if (on) C.STOP else C.ACCENT_DARK)
@@ -351,32 +318,54 @@ class MainActivity : Activity() {
         if (!on) live.visibility = View.GONE
     }
 
-    /** Eller serbest açıksa, konuşma (TTS) bitince yeniden dinler. Kendi sesimizi duymamak için konuşurken dinlemez. */
-    private fun maybeListen() {
-        if (!handsFree || listening || isFinishing) return
-        if (tts?.isSpeaking == true) return
-        listen()
+    private fun micPressed() {
+        if (listening) { oneShot?.cancel(); recognizer?.stopListening(); setListening(false); return }
+        if (!micOk()) return
+        Brain.stopSpeaking()
+        if (hasGroq() && !ListenService.running) whisperOnce() else if (!ListenService.running) recognizeOnce()
+        else Brain.note("Zaten dinliyorum (eller serbest açık).")
     }
 
-    private fun listen() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            bot("Mikrofon izni gerekli."); requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1); return
+    /** Tek seferlik: yankı engelleyici mikrofon + Whisper. */
+    private fun whisperOnce() {
+        setListening(true); live.text = "Dinliyorum…"; live.visibility = View.VISIBLE
+        oneShot = scope.launch {
+            val cap = VoiceCapture()
+            var cancelled = false
+            val text = withContext(Dispatchers.IO) {
+                try {
+                    val wav = cap.nextUtterance(pause = { false }, cancelled = { cancelled || !isActive }, onStart = { Brain.live("…") }, maxMs = 20_000)
+                    if (wav == null) null else { Brain.live("Anlıyorum…"); Whisper.transcribe(wav, Brain.key("groq_key")) }
+                } finally { cap.release() }
+            }
+            setListening(false); live.visibility = View.GONE
+            if (text == null && com.kusbakisi.core.NetLog.last.startsWith("Ses")) Brain.note(com.kusbakisi.core.NetLog.last.take(140))
+            Brain.heard(text)
+            cancelled = true
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) { bot("Bu telefonda konuşma tanıma yok."); return }
-        tts?.stop()
+    }
+
+    private fun maybeListen() {
+        if (!handsFreeLocal || listening || isFinishing) return
+        if (Brain.speaking || Brain.busy) { ui.postDelayed({ maybeListen() }, 400); return }
+        recognizeOnce()
+    }
+
+    /** Anahtar yoksa: telefonun kendi (çevrimiçi) tanıması. */
+    private fun recognizeOnce() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { Brain.note("Bu telefonda konuşma tanıma yok."); return }
         if (recognizer == null) recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onResults(r: Bundle?) {
                     setListening(false)
-                    val text = r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    if (text.isNullOrBlank()) ui.postDelayed({ maybeListen() }, 300) else send(text)
+                    Brain.heard(r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())
+                    ui.postDelayed({ maybeListen() }, 700)
                 }
                 override fun onError(e: Int) { setListening(false); ui.postDelayed({ maybeListen() }, if (e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 800 else 300) }
                 override fun onReadyForSpeech(p: Bundle?) { setListening(true) }
                 override fun onPartialResults(p: Bundle?) {
                     p?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let {
                         live.text = "“$it”"; live.visibility = View.VISIBLE
-                        if (router.isStop(it) && controller.autoSwiping) { recognizer?.stopListening() }
                     }
                 }
                 override fun onBeginningOfSpeech() {}
@@ -390,8 +379,7 @@ class MainActivity : Activity() {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
         })
     }
 }

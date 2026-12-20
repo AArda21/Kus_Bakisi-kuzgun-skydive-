@@ -475,4 +475,31 @@ class PlannerTest {
         assertTrue(said.last().contains("401"))
         assertTrue(urls.last().contains("gemini-3.5-flash-lite"))
     }
+
+    @Test fun speechFiltersAndEcho() {
+        assertNull(Speech.clean("Altyazı M.K."))
+        assertNull(Speech.clean("İzlediğiniz için teşekkürler."))
+        assertEquals("youtube'u aç", Speech.clean(" youtube'u aç. "))
+        assertEquals(true, Speech.yesNo("evet yap"))
+        assertEquals(false, Speech.yesNo("hayır"))
+        assertNull(Speech.yesNo("youtube aç"))
+        val e = EchoGuard()
+        e.spoke("Her 12 saniyede bir kaydırıyorum. Durdurmak için dur de.", 1000)
+        assertTrue(e.isEcho("her 12 saniyede bir kaydırıyorum", 3000))
+        assertFalse(e.isEcho("sesi biraz kıs", 3000))
+        assertFalse(e.isEcho("her 12 saniyede bir kaydırıyorum", 40_000))
+    }
+
+    @Test fun longSentencesGoToAiFirst() = runBlocking {
+        val said = mutableListOf<String>(); val ran = mutableListOf<Command>()
+        val p = object : Platform { override suspend fun run(cmd: Command): StepResult { ran += cmd; return StepResult(true) } }
+        val pl = RecPlanner(listOf(c("volume", "down 3"), c("open_app", "youtube"), c("yt_search", "enes batur son video")))
+        Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, { said += it }, planner = pl)
+            .handle("youtube'u aç sonra şu enes baturun son videosunu bul ama önce sesi biraz kıs")
+        assertEquals(listOf(c("volume", "down 3"), c("open_app", "youtube"), c("yt_search", "enes batur son video")), ran)
+        ran.clear()
+        Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, { said += it }, planner = RecPlanner(null))
+            .handle("ana ekrana git ve sonra da biraz sağa kaydır")      // yapay zekâ cevap vermezse kalıplar yine çalışır
+        assertEquals(c("nav", "home"), ran.first())
+    }
 }
