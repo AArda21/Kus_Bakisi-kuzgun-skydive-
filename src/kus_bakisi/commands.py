@@ -1,0 +1,43 @@
+"""Komut dili: satır başına `<fiil> <argüman>`."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+VERBS = frozenset({
+    "open", "search", "click", "click_nth", "type", "key", "launch",
+    "switch_tab", "close_tab", "scroll", "wait", "done",
+})
+_NO_ARG = {"close_tab", "done"}
+MAX_WAIT = 5
+
+
+@dataclass(frozen=True)
+class Command:
+    verb: str
+    arg: str = ""
+
+
+def parse_line(line: str) -> Command | None:
+    text = line.strip().lstrip("-*•").strip().strip("`").strip()
+    if not text:
+        return None
+    verb, _, arg = text.partition(" ")
+    verb, arg = verb.strip().lower(), arg.strip().strip("`").strip()
+    if verb not in VERBS:
+        return None
+    if verb in _NO_ARG:
+        return Command(verb, "")
+    if verb == "wait":
+        try:
+            secs = float(arg)
+        except ValueError:
+            return None
+        secs = max(0.0, min(float(MAX_WAIT), secs))
+        return Command("wait", str(int(secs)) if secs == int(secs) else str(secs))
+    if not arg:
+        return None
+    return Command(verb, arg)
+
+
+def format_command(c: Command) -> str:
+    return f"{c.verb} {c.arg}".strip()
