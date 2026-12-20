@@ -115,3 +115,55 @@ def test_search_conjunction_and_stop_during_compound():
 @pytest.mark.parametrize("text", ["karma playlist oluşturma", "playlistlerimi birleştirme", "playlist oluşturmak istemiyorum"])
 def test_no_merge_on_negation(text):
     assert Command("spotify", "merge") not in (route(text) or [])
+
+
+import pytest as _pt2
+from kus_bakisi.commands import Command as _C
+from kus_bakisi.router import route as _route
+
+
+@_pt2.mark.parametrize("text,expected", [
+    ("sonraki video", [_C("media", "next")]),
+    ("Bir sonraki", [_C("media", "next")]),
+    ("sonrakine geç", [_C("media", "next")]),
+    ("önceki video", [_C("media", "prev")]),
+    ("duraklat", [_C("media", "pause")]),
+    ("videoyu durdur", [_C("media", "pause")]),
+    ("oynat", [_C("media", "play")]),
+    ("sesi kapat", [_C("media", "mute")]),
+    ("sessize al", [_C("media", "mute")]),
+    ("sesi aç", [_C("media", "unmute")]),
+    ("10 saniye ileri sar", [_C("media", "seek 10")]),
+    ("30 saniye geri sar", [_C("media", "seek -30")]),
+    ("geri sar", [_C("media", "seek -10")]),
+    ("ileri sar", [_C("media", "seek 10")]),
+    ("hızı 1.5 yap", [_C("media", "speed 1.5")]),
+    ("hızı 2 yap", [_C("media", "speed 2")]),
+    ("tam ekran", [_C("media", "fullscreen")]),
+    ("geri git", [_C("nav", "back")]),
+    ("ileri git", [_C("nav", "forward")]),
+    ("sayfayı yenile", [_C("nav", "reload")]),
+    ("yenile", [_C("nav", "reload")]),
+    ("sayfanın başına git", [_C("nav", "top")]),
+    ("en alta git", [_C("nav", "bottom")]),
+    ("TikTok'a git", [_C("open", "https://www.tiktok.com")]),
+    ("Shorts'a git", [_C("open", "https://www.youtube.com/shorts")]),
+    ("Reddit'e git", [_C("open", "https://www.reddit.com")]),
+    ("Netflix'e gir", [_C("open", "https://www.netflix.com")]),
+    ("haritalara git", [_C("open", "https://www.google.com/maps")]),
+    ("Twitch'e gir", [_C("open", "https://www.twitch.tv")]),
+])
+def test_media_nav_and_sites(text, expected):
+    assert _route(text) == expected
+
+
+def test_dur_still_stops_but_durdur_pauses():
+    from kus_bakisi.router import is_stop_word
+    # çıplak "durdur" güvenli tarafta kalıp işi keser; "videoyu durdur" videoyu duraklatır
+    assert is_stop_word("dur") and is_stop_word("durdur") and not is_stop_word("videoyu durdur")
+
+
+def test_multi_step_with_media():
+    assert _route("YouTube'a git, lofi ara, sonraki video") is not None
+    assert _route("TikTok'a git, sonraki video, sonraki video") == [
+        _C("open", "https://www.tiktok.com"), _C("media", "next"), _C("media", "next")]

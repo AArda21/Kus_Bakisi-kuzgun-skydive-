@@ -62,6 +62,16 @@ class Page:
         self.read_data = {}
         self.active_id = "first"
         self.disposed = False
+        self.media_calls, self.media_result, self.navs, self.scrolled = [], "ok", [], []
+
+    async def go_back(self, **kw):
+        self.navs.append("back")
+
+    async def go_forward(self, **kw):
+        self.navs.append("forward")
+
+    async def reload(self, **kw):
+        self.navs.append("reload")
 
     async def evaluate_handle(self, script):
         assert "activeElement" in script
@@ -90,7 +100,13 @@ class Page:
     def locator(self, sel):
         return Loc(self.sel_map.get(sel, []))
 
-    async def evaluate(self, js):
+    async def evaluate(self, js, arg=None):
+        if "/*media*/" in js:
+            self.media_calls.append(arg)
+            return self.media_result
+        if "scrollTo" in js:
+            self.scrolled.append(js)
+            return None
         if "querySelectorAll" in js:
             return self.read_data
         return self.active_type
@@ -407,3 +423,56 @@ async def test_focus_switch_during_typing_stops_remaining_characters(next_type):
     result = await ex.run(Command("type", "çığ"))
     assert typed == [("first", "ç")]
     assert not result.ok and not result.retryable and page.disposed
+
+
+async def _at(url):
+    ex, st = make()
+    await ex.connect()
+    page = st["ctxs"][0].pages[0]
+    page.url = url
+    return ex, page
+
+
+@pytest.mark.parametrize("url,nxt,prev", [
+    ("https://www.youtube.com/shorts/abc", "ArrowDown", "ArrowUp"),
+    ("https://www.tiktok.com/@x/video/1", "ArrowDown", "ArrowUp"),
+    ("https://www.youtube.com/watch?v=abc", "Shift+N", "Shift+P"),
+])
+async def test_media_next_prev_per_site(url, nxt, prev):
+    ex, page = await _at(url)
+    assert (await ex.run(Command("media", "next"))).ok
+    assert (await ex.run(Command("media", "prev"))).ok
+    assert page.keyboard.pressed == [nxt, prev]
+
+
+async def test_media_next_unknown_site_fails_without_keys():
+    ex, page = await _at("https://example.com/")
+    r = await ex.run(Command("media", "next"))
+    assert not r.ok and page.keyboard.pressed == []
+
+
+async def test_media_js_actions():
+    ex, page = await _at("https://example.com/")
+    for arg in ("pause", "play", "toggle", "mute", "unmute", "seek -10", "seek 30", "speed 1.5"):
+        assert (await ex.run(Command("media", arg))).ok, arg
+    assert page.media_calls == [["pause", None], ["play", None], ["toggle", None], ["mute", None],
+                                ["unmute", None], ["seek", -10.0], ["seek", 30.0], ["speed", 1.5]]
+
+
+async def test_media_without_video_reports_it():
+    ex, page = await _at("https://example.com/")
+    page.media_result = "yok"
+    r = await ex.run(Command("media", "pause"))
+    assert not r.ok and "video" in r.detail
+
+
+async def test_media_fullscreen_uses_f_key():
+    ex, page = await _at("https://www.youtube.com/watch?v=abc")
+    assert (await ex.run(Command("media", "fullscreen"))).ok and page.keyboard.pressed == ["f"]
+
+
+async def test_nav_commands():
+    ex, page = await _at("https://example.com/")
+    for arg in ("back", "forward", "reload", "top", "bottom"):
+        assert (await ex.run(Command("nav", arg))).ok, arg
+    assert page.navs == ["back", "forward", "reload"] and len(page.scrolled) == 2

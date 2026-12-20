@@ -19,6 +19,28 @@ VIDEO_SELECTOR = "ytd-video-renderer a#video-title"
 RESULT_SELECTOR = "#search a:has(h3)"
 BLANK_URLS = ("about:blank", "chrome://newtab/", "chrome://new-tab-page/")
 SCROLL_PX = 600
+MEDIA_JS = """([action, value]) => { /*media*/
+  const vids = [...document.querySelectorAll('video')].filter(v => v.readyState > 0 || !v.paused);
+  if (!vids.length) return 'yok';
+  const area = v => { const r = v.getBoundingClientRect(); return r.width * r.height; };
+  const v = vids.find(x => !x.paused) || vids.sort((a, b) => area(b) - area(a))[0];
+  if (action === 'play') v.play();
+  else if (action === 'pause') v.pause();
+  else if (action === 'toggle') { v.paused ? v.play() : v.pause(); }
+  else if (action === 'mute') v.muted = true;
+  else if (action === 'unmute') { v.muted = false; if (v.volume === 0) v.volume = 0.5; }
+  else if (action === 'seek') v.currentTime = Math.max(0, v.currentTime + value);
+  else if (action === 'speed') v.playbackRate = value;
+  return 'ok';
+}"""
+SCROLL_TOP_JS = "window.scrollTo({top: 0})"
+SCROLL_BOTTOM_JS = "window.scrollTo({top: document.documentElement.scrollHeight})"
+# Sonraki/önceki video tuşları: (ana makine, yol önekı) -> (sonraki, önceki). Yalnızca bilinen siteler.
+NEXT_PREV_KEYS = (
+    ("youtube.com", "/shorts", "ArrowDown", "ArrowUp"),
+    ("youtube.com", "/watch", "Shift+N", "Shift+P"),
+    ("tiktok.com", "", "ArrowDown", "ArrowUp"),
+)
 MIN_AUTO_VERSION = 144
 READ_TEXT_CHARS = 3000
 READ_ITEMS = 40
@@ -277,6 +299,33 @@ class ChromeExecutor:
                 await original.dispose()
         elif v == "scroll":
             await (await self._page()).mouse.wheel(0, SCROLL_PX if arg != "up" else -SCROLL_PX)
+        elif v == "media":
+            page = await self._page()
+            action, _, value = arg.partition(" ")
+            if action in ("next", "prev"):
+                u = urlsplit(page.url)
+                host = (u.hostname or "").removeprefix("www.").removeprefix("m.")
+                for h, prefix, nxt, prv in NEXT_PREV_KEYS:
+                    if (host == h or host.endswith("." + h)) and u.path.startswith(prefix):
+                        await page.keyboard.press(nxt if action == "next" else prv)
+                        return StepResult(True)
+                return StepResult(False, "bu sitede sonraki/önceki video tuşu bilinmiyor")
+            if action == "fullscreen":
+                await page.keyboard.press("f")
+                return StepResult(True)
+            res = await page.evaluate(MEDIA_JS, [action, float(value) if value else None])
+            if res == "yok":
+                return StepResult(False, "sayfada oynatılan video bulunamadı")
+        elif v == "nav":
+            page = await self._page()
+            if arg == "back":
+                await page.go_back()
+            elif arg == "forward":
+                await page.go_forward()
+            elif arg == "reload":
+                await page.reload()
+            else:
+                await page.evaluate(SCROLL_TOP_JS if arg == "top" else SCROLL_BOTTOM_JS)
         elif v == "switch_tab":
             needle = arg.casefold()
             for p in self._ctx.pages:

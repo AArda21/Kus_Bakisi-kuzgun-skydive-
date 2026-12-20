@@ -130,3 +130,23 @@ def test_sensitive_navigation_denied(url):
 @pytest.mark.parametrize("key", ["3", "x", "abc", "shift+7", "a+b+c", "num1", "ctrl+1+2"])
 def test_key_is_not_a_text_channel(key):
     assert act("key", key) == "deny"
+
+
+import pytest as _pt
+
+
+@_pt.mark.parametrize("arg", ["next", "prev", "play", "pause", "toggle", "mute", "unmute", "fullscreen",
+                              "seek 10", "seek -10", "speed 1.5", "speed 2"])
+def test_media_valid_args_allowed(arg):
+    assert check(Command("media", arg)).action == "allow"
+
+
+@_pt.mark.parametrize("arg", ["evil", "seek 99999", "seek x", "speed 99", "speed 0", "speed -1", "next now"])
+def test_media_bad_args_denied(arg):
+    assert check(Command("media", arg)).action == "deny"
+
+
+def test_nav_args():
+    for a in ("back", "forward", "reload", "top", "bottom"):
+        assert check(Command("nav", a)).action == "allow"
+    assert check(Command("nav", "javascript:alert(1)")).action == "deny"

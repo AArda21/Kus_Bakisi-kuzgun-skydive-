@@ -95,6 +95,18 @@ def check(cmd: Command) -> Decision:
     elif cmd.verb == "window_resize":
         if not re.fullmatch(r"[1-9]\d{0,4} [1-9]\d{0,4}", arg) or max(map(int, arg.split())) > 32767:
             return Decision("deny", "geçersiz pencere boyutu")
+    elif cmd.verb == "media":
+        a = arg.strip()
+        ok = a in {"next", "prev", "play", "pause", "toggle", "mute", "unmute", "fullscreen"}
+        if re.fullmatch(r"seek -?\d{1,3}", a):
+            ok = abs(int(a.split()[1])) <= 600
+        elif re.fullmatch(r"speed \d(?:\.\d{1,2})?", a):
+            ok = 0.25 <= float(a.split()[1]) <= 4
+        if not ok:
+            return Decision("deny", "geçersiz medya komutu")
+    elif cmd.verb == "nav":
+        if arg.strip() not in {"back", "forward", "reload", "top", "bottom"}:
+            return Decision("deny", "geçersiz gezinme komutu")
     elif cmd.verb == "hold":
         if not re.fullmatch(r"(shift|ctrl|alt|up|down|left|right) (?:[1-5]|[0-4]\.\d{1,2})", arg) or float(arg.split()[1]) <= 0:
             return Decision("deny", "desteklenmeyen tuş veya süre (en çok 5 sn)")

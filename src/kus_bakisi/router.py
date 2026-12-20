@@ -24,8 +24,49 @@ SITES = {
     "wikipedia": "https://www.wikipedia.org",
     "eba": "https://giris.eba.gov.tr",
     "spotify": "https://open.spotify.com",
+    "tiktok": "https://www.tiktok.com",
+    "shorts": "https://www.youtube.com/shorts",
+    "reddit": "https://www.reddit.com",
+    "twitch": "https://www.twitch.tv",
+    "netflix": "https://www.netflix.com",
+    "linkedin": "https://www.linkedin.com",
+    "harita": "https://www.google.com/maps",
+    "haritalar": "https://www.google.com/maps",
+    "haritalara": "https://www.google.com/maps",
+    "drive": "https://drive.google.com",
+    "takvim": "https://calendar.google.com",
+    "çeviri": "https://translate.google.com",
 }
-SITE_SEARCH = {"youtube": "https://www.youtube.com/results?search_query={q}"}
+SITE_SEARCH = {
+    "youtube": "https://www.youtube.com/results?search_query={q}",
+    "tiktok": "https://www.tiktok.com/search?q={q}",
+    "reddit": "https://www.reddit.com/search/?q={q}",
+    "twitch": "https://www.twitch.tv/search?term={q}",
+    "netflix": "https://www.netflix.com/search?q={q}",
+    "github": "https://github.com/search?q={q}",
+    "haritalar": "https://www.google.com/maps/search/{q}",
+}
+MEDIA_PHRASES = {
+    "sonraki video": "next", "sonraki": "next", "bir sonraki": "next", "bir sonraki video": "next",
+    "sonrakine geç": "next", "sonraki videoya geç": "next", "sonrakini aç": "next",
+    "önceki video": "prev", "önceki": "prev", "bir önceki": "prev", "bir önceki video": "prev",
+    "öncekine geç": "prev", "önceki videoya geç": "prev",
+    "duraklat": "pause", "videoyu duraklat": "pause", "videoyu durdur": "pause",
+    "oynat": "play", "videoyu oynat": "play", "videoyu başlat": "play", "videoyu devam ettir": "play",
+    "sesi kapat": "mute", "sessize al": "mute", "sessiz": "mute", "videoyu sustur": "mute",
+    "sesi aç": "unmute", "sesi geri aç": "unmute",
+    "ileri sar": "seek 10", "geri sar": "seek -10",
+    "tam ekran": "fullscreen", "tam ekran yap": "fullscreen", "tam ekrana geç": "fullscreen",
+}
+NAV_PHRASES = {
+    "geri git": "back", "geri dön": "back", "önceki sayfaya git": "back", "önceki sayfaya dön": "back",
+    "ileri git": "forward", "sonraki sayfaya git": "forward",
+    "yenile": "reload", "sayfayı yenile": "reload", "sayfayı tazele": "reload",
+    "sayfanın başına git": "top", "en üste git": "top", "en başa git": "top", "yukarı çık": "top",
+    "sayfanın sonuna git": "bottom", "en alta git": "bottom", "en sona git": "bottom",
+}
+_SEEK = re.compile(r"^(\d{1,3}) (?:saniye|sn) (ileri|geri)(?: sar)?$")
+_SPEED = re.compile(r"^hız[ıi]? (\d)(?: (\d{1,2}))?(?: yap| olsun)?$")
 OPEN_VERBS = {"git", "gir", "aç", "ac", "gidelim", "girelim", "gitsene", "girsene", "açsana", "geç", "başlat"}
 SEARCH_VERBS = {"ara", "arat", "bul", "araştır", "arasana"}
 APPS = {
@@ -182,6 +223,16 @@ def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | No
         return Command("click_name", " ".join(toks[:-2])), last_site
     if len(toks) >= 3 and toks[-1] in {"geç", "geçsene"} and toks[-2].startswith("pencere"):
         return Command("focus_window", " ".join(toks[:-2])), last_site
+    if norm in MEDIA_PHRASES:
+        return Command("media", MEDIA_PHRASES[norm]), last_site
+    if norm in NAV_PHRASES:
+        return Command("nav", NAV_PHRASES[norm]), last_site
+    m = _SEEK.match(norm)
+    if m:
+        return Command("media", f"seek {'-' if m.group(2) == 'geri' else ''}{int(m.group(1))}"), last_site
+    m = _SPEED.match(norm)
+    if m:
+        return Command("media", f"speed {m.group(1)}" + (f".{m.group(2)}" if m.group(2) else "")), last_site
     if "kaydır" in toks:
         return Command("scroll", "up" if "yukarı" in toks else "down"), last_site
     if toks[-1] in OPEN_VERBS and len(toks) >= 2:
