@@ -25,7 +25,7 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
             "önceki şarkı" to "prev", "önceki parça" to "prev", "bir önceki şarkı" to "prev",
             "sesi kapat" to "mute", "sessize al" to "mute", "sesi aç" to "unmute",
         )
-        private val SWIPE_NEXT = setOf("sonraki video", "sıradaki video", "sonraki short", "bir sonraki video", "sonrakine geç", "diğer video")
+        private val SWIPE_NEXT = setOf("geç", "videoyu geç", "bunu geç", "sonraki", "kaydır sonrakine", "sonraki video", "sıradaki video", "sonraki short", "bir sonraki video", "sonrakine geç", "diğer video")
         private val SWIPE_PREV = setOf("önceki video", "bir önceki video", "önceki short")
         private val VOLUME = mapOf(
             "sesi artır" to "up 5", "sesi yükselt" to "up 5", "sesi biraz artır" to "up 3", "sesi kıs" to "down 5",
@@ -36,8 +36,47 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
             "ana ekrana dön" to "home", "ana sayfa" to "home", "son uygulamalar" to "recents", "açık uygulamalar" to "recents",
             "uygulamaları göster" to "recents", "bildirimleri aç" to "notifications", "bildirimleri göster" to "notifications",
             "bildirim paneli" to "notifications", "ekran görüntüsü al" to "screenshot",
+            "ekran görüntüsü" to "screenshot", "ekranın fotoğrafını çek" to "screenshot", "geri gel" to "back", "geriye dön" to "back",
+            "ana ekrana gel" to "home", "ana menü" to "home", "masaüstüne dön" to "home", "son açılanlar" to "recents",
+            "bildirimler" to "notifications", "bildirimlere bak" to "notifications",
         )
         private val OPEN_VERBS = setOf("aç", "git", "gir", "başlat", "çalıştır")
+        /** Türkçe karakter olmadan yazılan/tanınan sözcükleri düzeltir ("saga kaydir" -> "sağa kaydır"). */
+        private val ASCII_FIX = mapOf(
+            "ac" to "aç", "acar" to "açar", "kaydir" to "kaydır", "saga" to "sağa", "asagi" to "aşağı", "yukari" to "yukarı",
+            "onceki" to "önceki", "kis" to "kıs", "artir" to "artır", "yukselt" to "yükselt", "sarki" to "şarkı", "sarkiyi" to "şarkıyı",
+            "muzik" to "müzik", "muzigi" to "müziği", "tikla" to "tıkla", "calistir" to "çalıştır", "cal" to "çal", "ekrani" to "ekranı",
+            "goruntusu" to "görüntüsü", "don" to "dön", "uygulamalari" to "uygulamaları", "ogren" to "öğren", "ogrenmeyi" to "öğrenmeyi",
+            "ogrendiklerini" to "öğrendiklerini", "ogrendiklerimi" to "öğrendiklerimi", "yuzde" to "yüzde", "ayarlari" to "ayarları",
+            "notlarimi" to "notlarımı", "kac" to "kaç", "hatirlat" to "hatırlat", "ardindan" to "ardından", "videolari" to "videoları",
+            "baslat" to "başlat", "sec" to "seç", "ucuncu" to "üçüncü", "dorduncu" to "dördüncü", "besinci" to "beşinci",
+            "altinci" to "altıncı", "ogeyi" to "öğeyi", "oge" to "öğe", "simdi" to "şimdi", "lutfen" to "lütfen", "hizli" to "hızlı",
+            "sesini" to "sesini", "dusur" to "düşür", "gec" to "geç", "siradaki" to "sıradaki", "bugun" to "bugün", "gunlerden" to "günlerden",
+            "zamanlayici" to "zamanlayıcı", "zamanlayicilari" to "zamanlayıcıları", "iptal" to "iptal", "vazgec" to "vazgeç",
+            "kur" to "kur", "aksam" to "akşam", "ogle" to "öğle", "yarin" to "yarın", "fener" to "fener", "flasi" to "flaşı", "isigi" to "ışığı",
+            "isik" to "ışık", "kapa" to "kapat", "gir" to "gir", "dakikasonra" to "dakika sonra", "bildirimleri" to "bildirimleri",
+            "goster" to "göster", "oku" to "oku", "neler" to "neler", "ne" to "ne", "modunu" to "modunu", "modlarimi" to "modlarımı",
+            "sil" to "sil", "kaydet" to "kaydet", "acin" to "açın", "kapatin" to "kapatın", "izle" to "izle", "dinle" to "dinle",
+            "cok" to "çok", "az" to "az", "sesi" to "sesi", "kilitle" to "kilitle", "bas" to "bas", "dugmesine" to "düğmesine",
+        ).filter { it.key != it.value }
+        private val ASCII_RE = Regex("(?<![\\p{L}])(" + ASCII_FIX.keys.sortedByDescending { it.length }.joinToString("|") + ")(?![\\p{L}])", RegexOption.IGNORE_CASE)
+        /** Uygulamanın kendi sesli yanıtları mikrofona geri dönünce gelen yankı sözcükleri. */
+        private val ECHO = Regex("^(?:(?:anlayamadım|anlayamadim|tekrar dene|durdum|durduruldu|yapılamadı|yapilamadi|hazır|tamam|tek)\\b\\s*)+", RegexOption.IGNORE_CASE)
+        private val VERB_ENDS = OPEN_VERBS + setOf("kaydır", "tıkla", "bas", "ara", "izle", "çal", "oynat", "kapat", "kıs", "artır",
+            "dön", "al", "yap", "geç", "duraklat", "durdur", "in", "çık", "seç", "oku", "göster", "kilitle")
+        private val APP_ALIAS = mapOf(
+            "wp" to "whatsapp", "vatsap" to "whatsapp", "watsap" to "whatsapp", "whatsap" to "whatsapp", "insta" to "instagram",
+            "instegram" to "instagram", "face" to "facebook", "yt" to "youtube", "yutup" to "youtube", "youtup" to "youtube",
+            "gpt" to "chatgpt", "çet gpt" to "chatgpt", "chat gpt" to "chatgpt", "hesap makinası" to "hesap makinesi",
+            "mesajlar" to "mesajlar", "galeri" to "galeri", "fotoğraflar" to "galeri", "x" to "x", "twitter" to "x",
+            "tik tok" to "tiktok", "telgraf" to "telegram", "harita" to "haritalar", "google haritalar" to "haritalar",
+            "saat uygulaması" to "saat", "takvim" to "takvim", "dosyalar" to "dosyalar", "play store" to "play store", "spotify" to "spotify",
+        )
+        private val AUTO_HINT = Regex("dur diyene kadar|ben durdurana kadar|durmadan|sürekli|otomatik|teker teker|tek tek|bitene kadar|bitince|sonuna kadar|sırayla|arka arkaya|\\bhep\\b")
+        private val SEC_EVERY = Regex("(\\d{1,3}) (?:saniye|sn)")
+        const val AUTO_DEFAULT_SEC = 12
+        const val SHORTS_URL = "https://www.youtube.com/shorts"
+        private val ALARM = Regex("^(?:yarın )?(sabah|akşam|öğlen|öğle|gece)?\\s*(?:saat )?(\\d{1,2})(?:[:.](\\d{2}))?\\s*(?:ye|ya|e|a|de|da|te|ta)?\\s*(?:için )?alarm (?:kur|ayarla|koy)$")
         private val UNITS = mapOf("saniye" to 1, "sn" to 1, "dakika" to 60, "dk" to 60, "saat" to 3600)
         private val MATH_WORDS = mapOf("artı" to "+", "eksi" to "-", "çarpı" to "*", "kere" to "*", "bölü" to "/", "üssü" to "^")
         private val TYPE = Regex("^(?:yaz|şunu yaz|yazı yaz)\\s*[:,]\\s*(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
@@ -70,9 +109,16 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         return n in setOf("dur", "dur dur", "bekle", "iptal", "iptal et", "durdur", "hepsini durdur", "vazgeç", "yeter")
     }
 
+    /** Yazım/tanıma düzeltmesi: Türkçe karakter ekler, baştaki yankı sözcüklerini atar. */
+    fun clean(text: String): String {
+        val fixed = ASCII_RE.replace(text.trim()) { m -> ASCII_FIX[Text.lower(m.value)] ?: m.value }
+        return ECHO.replace(fixed, "").trim()
+    }
+
     fun route(text: String): List<Command>? {
-        val raw = text.trim()
+        val raw = clean(text)
         if (raw.isEmpty()) return null
+        feed(Text.normalize(raw))?.let { return it }
         TYPE.matchEntire(raw)?.let { return listOf(Command("type", it.groupValues[1].trim())) }
         WF_SAVE.matchEntire(raw)?.let { return listOf(Command("wf_save", it.groupValues[1].trim() + "|" + it.groupValues[2].trim())) }
         WF_RUN.matchEntire(raw)?.let { return listOf(Command("wf_run", it.groupValues[1].trim())) }
@@ -123,10 +169,71 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
             for (piece0 in Text.normalize(part).split(SPLIT_WORDS)) {
                 val piece = LEAD.replace(piece0, "")
                 if (piece.isBlank()) continue
-                out += clause(piece) ?: return null
+                out += clauses(piece) ?: return null
             }
         }
         return out.ifEmpty { null }
+    }
+
+    /** Kısa video uygulaması niyeti: "tiktoka git, ben dur diyene kadar teker teker kaydır", "youtube shorts aç". */
+    private fun feed(n: String): List<Command>? {
+        val target = when {
+            "shorts" in n || "şort" in n -> Command("open_url", SHORTS_URL)
+            Regex("\\btik ?tok").containsMatchIn(n) -> Command("open_app", "tiktok")
+            "reels" in n -> Command("open_app", "instagram")
+            else -> null
+        }
+        val wantsSwipe = Regex("kaydır|geç|ilerle|kaydırmaya").containsMatchIn(n)
+        val auto = wantsSwipe && AUTO_HINT.containsMatchIn(n)
+        if (auto) {
+            val sec = SEC_EVERY.find(n)?.groupValues?.get(1)?.toInt()?.coerceIn(2, 600) ?: AUTO_DEFAULT_SEC
+            return listOfNotNull(target, Command("autoswipe", sec.toString()))
+        }
+        if (target != null && target.verb == "open_url" && !wantsSwipe && Regex("aç|git|gir|başlat|izle|göster|\\bvideo").containsMatchIn(n)) return listOf(target)
+        if (target != null && wantsSwipe && Regex("\\b(?:aç|git|gir)\\b").containsMatchIn(n)) {
+            return listOf(target, Command("wait", "3"), Command("swipe", "next 1 2"))
+        }
+        return null
+    }
+
+    /** Hiçbir kalıba uymayan cümle için en olası işi tahmin eder (anahtar sözcüklerle). Hiç ipucu yoksa null. */
+    fun guess(text: String): List<Command>? {
+        val n = Text.normalize(clean(text))
+        if (n.isEmpty()) return null
+        val words = n.split(" ")
+        fun has(vararg w: String) = w.any { k -> words.any { it.startsWith(k) } }
+        return when {
+            has("kaydır", "kaydir") && has("sağ") -> listOf(Command("scroll", "right"))
+            has("kaydır", "kaydir") && has("sol") -> listOf(Command("scroll", "left"))
+            has("kaydır", "kaydir") && has("yukarı") -> listOf(Command("scroll", "up"))
+            has("kaydır", "kaydir", "sonraki", "geç") && has("video", "short", "reel") -> listOf(Command("swipe", "next 1 2"))
+            has("kaydır", "kaydir") -> listOf(Command("scroll", "down"))
+            has("durdur", "duraklat") -> listOf(Command("media", "pause"))
+            has("ses") && has("aç", "artır", "yükselt") -> listOf(Command("volume", "up 3"))
+            has("ses") && has("kıs", "azalt", "düşür") -> listOf(Command("volume", "down 3"))
+            has("geri") -> listOf(Command("nav", "back"))
+            has("ana") && has("ekran", "sayfa") -> listOf(Command("nav", "home"))
+            else -> {
+                val i = words.indexOfLast { it in OPEN_VERBS || it.startsWith("aç") }
+                if (i >= 1) {
+                    val name = words.take(i).filter { it !in FILLERS }.takeLast(2).joinToString(" ")
+                    if (name.isNotEmpty()) listOf(Command("open_app", APP_ALIAS[name] ?: name)) else null
+                } else null
+            }
+        }
+    }
+
+    /** Virgülsüz birleşik cümleleri fiil sınırlarından böler: "ana ekrana git sağa kaydır". */
+    private fun clauses(piece: String): List<Command>? {
+        clause(piece)?.let { return it }
+        val t = piece.split(" ")
+        for (k in 1 until t.size) {
+            if (t[k - 1] !in VERB_ENDS) continue
+            val left = clause(t.take(k).joinToString(" ")) ?: continue
+            val right = clauses(t.drop(k).joinToString(" ")) ?: continue
+            return left + right
+        }
+        return null
     }
 
     private fun clause(n0: String): List<Command>? {
@@ -139,6 +246,23 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
             if (k != null && k in 1..30) return listOf(Command("click_nth", k.toString()))
         }
         MEDIA[n]?.let { return listOf(Command("media", it)) }
+        when (n) {
+            "sağa kaydır", "sağa kaydır ekranı", "ekranı sağa kaydır", "sağa geç" -> return listOf(Command("scroll", "right"))
+            "sola kaydır", "ekranı sola kaydır", "sola geç" -> return listOf(Command("scroll", "left"))
+            "feneri aç", "el fenerini aç", "fener aç", "flaşı aç", "ışığı aç", "feneri yak" -> return listOf(Command("torch", "on"))
+            "feneri kapat", "el fenerini kapat", "fener kapat", "flaşı kapat", "ışığı kapat", "feneri söndür" -> return listOf(Command("torch", "off"))
+            "ekranı kilitle", "telefonu kilitle", "kilitle", "ekranı kapat" -> return listOf(Command("nav", "lock"))
+            "hızlı ayarlar", "hızlı ayarları aç", "kontrol merkezi" -> return listOf(Command("nav", "quick_settings"))
+            "bunu kapat", "kapat", "pencereyi kapat", "geri gel" -> return listOf(Command("nav", "back"))
+            "uygulamayı kapat", "uygulamadan çık", "çık" -> return listOf(Command("nav", "home"))
+            "enter", "entera bas", "enter bas", "aramayı yap", "ara butonuna bas" -> return listOf(Command("nav", "enter"))
+        }
+        ALARM.matchEntire(n)?.let { m ->
+            var h = m.groupValues[2].toInt(); val mi = m.groupValues[3].ifEmpty { "0" }.toInt()
+            if (m.groupValues[1] in setOf("akşam", "gece") && h in 1..11) h += 12
+            if (m.groupValues[1] in setOf("öğlen", "öğle") && h in 1..5) h += 12
+            if (h < 24 && mi < 60) return listOf(Command("alarm", "%02d:%02d".format(h, mi)))
+        }
         if (n in SWIPE_NEXT) return listOf(Command("swipe", "next 1 2"))
         if (n in SWIPE_PREV) return listOf(Command("swipe", "prev 1 2"))
         VOLUME[n]?.let { return listOf(Command("volume", it)) }
@@ -196,6 +320,7 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         if (t.size >= 2 && t.last() in OPEN_VERBS) {
             var name = t.dropLast(1).joinToString(" ").removeSuffix(" uygulamasını").removeSuffix(" uygulaması").removeSuffix(" uygulamasi")
             name = name.trim()
+            name = APP_ALIAS[name] ?: name
             if (name.isNotEmpty() && name.split(" ").size <= 3) return listOf(Command("open_app", name))
         }
         return null

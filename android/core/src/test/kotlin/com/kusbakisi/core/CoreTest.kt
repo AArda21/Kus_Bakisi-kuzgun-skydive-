@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.cancel
 import java.time.LocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -293,7 +294,7 @@ class PlannerTest {
         var ask = 0
         val c = Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { ask++; false }, { said += it }, planner = null)
         c.handle("ekranda ne var"); assertTrue(said.last().contains("1) Ara"))
-        c.handle("üçüncü videoyu aç"); assertEquals(Command("click_text", "Video A"), ran.last())
+        c.handle("üçüncü videoyu aç"); assertEquals(Command("click_nth", "3"), ran.last())
         c.handle("ikinci öğeyi tıkla")           // 'Satın al' riskli -> onay istenir, hayır denir
         assertEquals(1, ask); assertEquals(1, ran.size)
         c.handle("beşinci videoyu aç"); assertTrue(said.last().contains("yok"))
@@ -313,5 +314,109 @@ class PlannerTest {
         c.handle("a modunu kaydet: b modunu çalıştır"); assertEquals(1, w.names().size)
         c.handle("ders modunu sil"); assertEquals(1, asked); assertTrue(w.names().isEmpty())
         c.handle("yok modunu çalıştır"); assertTrue(said.last().contains("yok"))
+    }
+
+    private fun c(v: String, a: String = "") = Command(v, a)
+
+    @Test fun realPhoneSentences() {
+        val r = Router()
+        assertEquals(listOf(c("scroll", "right")), r.route("saga kaydir"))
+        assertEquals(listOf(c("scroll", "left")), r.route("ekranı sola kaydır"))
+        assertEquals(listOf(c("nav", "home"), c("scroll", "right")), r.route("ana ekrana git saga kaydir"))
+        assertEquals(listOf(c("open_app", "youtube")), r.route("youtube ac"))
+        assertEquals(listOf(c("open_app", "youtube")), r.route("anlayamadım youtube'u aç"))
+        assertEquals("", r.clean("anlayamadım durdum"))
+        assertEquals("", r.clean("tekrar dene durdum"))
+        assertEquals(listOf(c("open_app", "whatsapp")), r.route("vatsap aç"))
+        assertEquals(listOf(c("torch", "on")), r.route("feneri aç"))
+        assertEquals(listOf(c("alarm", "07:00")), r.route("sabah 7'de alarm kur"))
+        assertEquals(listOf(c("alarm", "21:30")), r.route("akşam 9.30'a alarm kur"))
+        assertEquals(listOf(c("nav", "lock")), r.route("telefonu kilitle"))
+    }
+
+    @Test fun shortVideoFeeds() {
+        val r = Router()
+        assertEquals(listOf(c("open_app", "tiktok"), c("autoswipe", "12")),
+            r.route("TikTok'a git TikTok'tan teker teker ben dur diyene kadar video kaydır"))
+        assertEquals(listOf(c("open_url", Router.SHORTS_URL), c("autoswipe", "12")),
+            r.route("youtube shorts'a git ben dur diyene kadar kaydır"))
+        assertEquals(listOf(c("open_url", Router.SHORTS_URL)), r.route("YouTube'a gir, YouTube Shorts'tan bir video aç"))
+        assertEquals(listOf(c("autoswipe", "8")), r.route("her 8 saniyede sürekli kaydır"))
+        assertEquals(listOf(c("scroll", "down")), r.route("kaydır"))
+        assertEquals(listOf(c("swipe", "next 1 2")), r.route("sonraki video"))
+    }
+
+    @Test fun guessNeverLeavesUserEmptyHanded() {
+        val r = Router()
+        assertEquals(listOf(c("scroll", "right")), r.guess("şu ekranı bi sağa doğru kaydırsana"))
+        assertEquals(listOf(c("nav", "back")), r.guess("bir geriye gitsene"))
+        assertNull(r.guess("anlayamadım"))
+    }
+
+    @Test fun autoswipeRunsUntilStop() = runBlocking {
+        val ran = mutableListOf<Command>(); val said = mutableListOf<String>()
+        val p = object : Platform { override suspend fun run(cmd: Command): StepResult { ran += cmd; return StepResult(true) } }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        var ticks = 0
+        val c = Controller(Router(), p, MemoryNotes(), scope, { true }, { said += it }, sleep = { ticks++; kotlinx.coroutines.delay(5) })
+        c.handle("tiktoka git ben dur diyene kadar kaydır")
+        kotlinx.coroutines.delay(150)
+        assertTrue(c.autoSwiping)
+        val n = ran.count { it.verb == "swipe" }
+        assertTrue(n >= 3)
+        c.handle("dur")
+        kotlinx.coroutines.delay(60)
+        val after = ran.count { it.verb == "swipe" }
+        kotlinx.coroutines.delay(100)
+        assertEquals(after, ran.count { it.verb == "swipe" })
+        assertFalse(c.autoSwiping)
+        assertEquals(c("open_app", "tiktok"), ran.first())
+        scope.cancel()
+    }
+
+    @Test fun echoIsIgnoredSilently() = runBlocking {
+        val said = mutableListOf<String>()
+        val p = object : Platform { override suspend fun run(cmd: Command) = StepResult(true) }
+        val ctl = Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, { said += it })
+        ctl.handle("anlayamadım durdum")
+        assertTrue(said.isEmpty())
+    }
+
+    class FakeChat(private val replies: MutableList<String?>, override val trainsOnData: Boolean = false) : ChatModel {
+        val prompts = mutableListOf<String>()
+        override suspend fun complete(system: String, user: String): String? { prompts += user; return replies.removeFirstOrNull() }
+    }
+
+    @Test fun agentSeesScreenStepsAndStops() = runBlocking {
+        val ran = mutableListOf<Command>(); val said = mutableListOf<String>()
+        val p = object : Platform {
+            override suspend fun run(cmd: Command): StepResult { ran += cmd; return StepResult(true) }
+            override suspend fun screenTexts() = listOf("Ara", "parolam: 1234abcd", "Kanal")
+            override suspend fun currentApp() = "com.google.android.youtube"
+        }
+        val chat = FakeChat(mutableListOf("click_nth 3", "scroll down", "done Kanal açıldı"))
+        val ctl = Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, { said += it },
+            sleep = {}, agentModel = chat)
+        ctl.handle("bu kanalın en eski videosunu bul")
+        assertEquals(listOf(c("click_nth", "3"), c("scroll", "down")), ran)
+        assertEquals("Kanal açıldı", said.last())
+        assertTrue(chat.prompts[0].contains("com.google.android.youtube"))
+        assertFalse(chat.prompts.any { it.contains("1234abcd") })     // hassas görünen ekran metni gönderilmez
+    }
+
+    @Test fun agentNeverUsedWithTrainingProviderAndDeniedStepStops() = runBlocking {
+        val ran = mutableListOf<Command>(); val said = mutableListOf<String>()
+        val p = object : Platform {
+            override suspend fun run(cmd: Command): StepResult { ran += cmd; return StepResult(true) }
+            override suspend fun screenTexts() = listOf("Gizli")
+        }
+        val training = FakeChat(mutableListOf("open_app x"), trainsOnData = true)
+        Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, { said += it }, sleep = {}, agentModel = training)
+            .handle("qwe rty zxc")
+        assertTrue(training.prompts.isEmpty())
+        val bad = FakeChat(mutableListOf("type parolam 1234", "open_app youtube"))
+        Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, { said += it }, sleep = {}, agentModel = bad)
+            .handle("qwe rty zxc")
+        assertTrue(ran.isEmpty()); assertTrue(said.last().startsWith("Yapılamaz"))
     }
 }

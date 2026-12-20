@@ -28,16 +28,31 @@ class KusService : AccessibilityService() {
         "recents" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
         "notifications" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
         "screenshot" -> performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+        "quick_settings" -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+        "lock" -> performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+        "enter" -> pressEnter()
         else -> false
     }
 
-    /** direction "up": parmak aşağıdan yukarı kayar (sayfa/video aşağı ilerler). */
+    fun currentApp(): String = rootInActiveWindow?.packageName?.toString().orEmpty()
+
+    private fun pressEnter(): Boolean {
+        val n = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        if (n.isPassword) return false
+        return n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+    }
+
+    /** Parmak hareketi: up/down/left/right parmağın gittiği yön. Ekranda ne olursa olsun hareketi yapar. */
     suspend fun swipe(direction: String): Boolean {
         val m = resources.displayMetrics
-        val x = m.widthPixels / 2f
-        val (from, to) = if (direction == "up") m.heightPixels * 0.75f to m.heightPixels * 0.25f
-        else m.heightPixels * 0.25f to m.heightPixels * 0.75f
-        val path = Path().apply { moveTo(x, from); lineTo(x, to) }
+        val w = m.widthPixels.toFloat(); val h = m.heightPixels.toFloat()
+        val path = Path()
+        when (direction) {
+            "up" -> { path.moveTo(w / 2, h * 0.75f); path.lineTo(w / 2, h * 0.25f) }
+            "down" -> { path.moveTo(w / 2, h * 0.25f); path.lineTo(w / 2, h * 0.75f) }
+            "left" -> { path.moveTo(w * 0.85f, h / 2); path.lineTo(w * 0.15f, h / 2) }
+            else -> { path.moveTo(w * 0.15f, h / 2); path.lineTo(w * 0.85f, h / 2) }
+        }
         val done = CompletableDeferred<Boolean>()
         val ok = dispatchGesture(
             GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 250)).build(),
@@ -73,19 +88,31 @@ class KusService : AccessibilityService() {
         return (cur ?: node).performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
-    /** Ekrandaki görünür öğelerin yazıları (sırayla, tekrarsız, parola alanları hariç). Yerelde kalır. */
-    fun screenTexts(): List<String> {
+    /** Ekrandaki görünür öğeler (sırayla, tekrarsız, parola alanları hariç). Yazı alanlarının İÇERİĞİ alınmaz. Yerelde kalır. */
+    private fun screenNodes(): List<Pair<String, AccessibilityNodeInfo>> {
         val root = rootInActiveWindow ?: return emptyList()
         val all = mutableListOf<AccessibilityNodeInfo>()
         visit(root, all)
-        val seen = LinkedHashSet<String>()
+        val seen = LinkedHashMap<String, AccessibilityNodeInfo>()
         for (n in all) {
-            if (isPassword(n) || n.isEditable) continue
-            val l = labelOf(n).trim()
-            if (l.isNotEmpty() && l.length <= 80) seen += l
-            if (seen.size >= 30) break
+            if (isPassword(n)) continue
+            val l = if (n.isEditable) "Yazı alanı: " + (n.hintText?.toString() ?: n.contentDescription?.toString() ?: "").take(40)
+                    else labelOf(n).trim()
+            if (l.isNotBlank() && l.length <= 80 && l !in seen) seen[l] = n
+            if (seen.size >= 40) break
         }
-        return seen.toList()
+        return seen.entries.map { it.key to it.value }
+    }
+
+    fun screenTexts(): List<String> = screenNodes().map { it.first }
+
+    fun clickIndex(i: Int): Boolean {
+        val node = screenNodes().getOrNull(i - 1)?.second ?: return false
+        var cur: AccessibilityNodeInfo? = node
+        while (cur != null && !cur.isClickable) cur = cur.parent
+        val target = cur ?: node
+        if (node.isEditable) node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        return target.performAction(AccessibilityNodeInfo.ACTION_CLICK) || node.isEditable
     }
 
     /** Odaktaki yazı alanının sonuna ekler. Parola alanı ise reddeder. */

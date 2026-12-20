@@ -48,12 +48,20 @@ object Safety {
                 else secretReason(a).let { if (it.isNotEmpty()) deny(it) else allow() }
             "media" -> if (a in setOf("next", "prev", "play", "pause", "toggle", "mute", "unmute")) allow() else deny("geçersiz medya komutu")
             "volume" -> if (Regex("(?:up|down) (?:[1-9]|1[0-5])|set (?:\\d|[1-9]\\d|100)").matches(a)) allow() else deny("ses: up|down 1-15, set 0-100")
-            "scroll" -> if (a == "up" || a == "down") allow() else deny("scroll up|down")
+            "scroll" -> if (a in setOf("up", "down", "left", "right")) allow() else deny("scroll up|down|left|right")
             "swipe" -> {
                 val m = Regex("(next|prev) (\\d{1,2}) (\\d{1,2})").matchEntire(a)
                 if (m != null && m.groupValues[2].toInt() in 1..50 && m.groupValues[3].toInt() in 2..60) allow() else deny("swipe next|prev <1-50> <2-60 sn>")
             }
-            "nav" -> if (a in setOf("back", "home", "recents", "notifications", "screenshot")) allow() else deny("geçersiz gezinme")
+            "nav" -> when (a) {
+                in setOf("back", "home", "recents", "notifications", "screenshot", "quick_settings", "lock") -> allow()
+                "enter" -> Decision(Action.CONFIRM, "Enter tuşu (bazı uygulamalarda mesajı gönderebilir)")
+                else -> deny("geçersiz gezinme")
+            }
+            "autoswipe" -> if (a.toIntOrNull() in 2..600) allow() else deny("otomatik kaydırma aralığı 2-600 sn")
+            "wait" -> if (a.toIntOrNull() in 1..10) allow() else deny("bekleme 1-10 sn")
+            "torch" -> if (a == "on" || a == "off") allow() else deny("fener: on|off")
+            "alarm" -> if (Regex("([01]\\d|2[0-3]):[0-5]\\d").matches(a)) allow() else deny("alarm saati geçersiz")
             "click_text" -> when {
                 a.isEmpty() || a.length > 60 -> deny("tıklanacak yazı geçersiz")
                 isRisky(a) -> Decision(Action.CONFIRM, "riskli düğme: $a")

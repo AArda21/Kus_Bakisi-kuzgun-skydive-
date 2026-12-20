@@ -22,7 +22,8 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
     private val audio get() = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val noService = StepResult(false, "Erişilebilirlik servisi kapalı: Ayarlar > Erişilebilirlik > Kuş Bakışı'nı aç")
 
-    override suspend fun screenTexts(): List<String> = KusService.instance?.screenTexts() ?: emptyList()
+    override suspend fun screenTexts(): List<String> = withContext(Dispatchers.Main) { KusService.instance?.screenTexts() ?: emptyList() }
+    override suspend fun currentApp(): String = withContext(Dispatchers.Main) { KusService.instance?.currentApp().orEmpty() }
 
     override suspend fun run(cmd: Command): StepResult = withContext(Dispatchers.Main) {
         try { dispatch(cmd) } catch (e: Exception) { StepResult(false, "Hata: ${e.javaClass.simpleName}") }
@@ -37,7 +38,10 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
             "yt_search" -> view(router.youtubeSearchUrl(a))
             "media" -> media(a)
             "volume" -> volume(a)
-            "scroll" -> KusService.instance?.let { StepResult(it.swipe(if (a == "down") "up" else "down"), "Kaydırılamadı") } ?: noService
+            "scroll" -> KusService.instance?.let { StepResult(it.swipe(when (a) { "down" -> "up"; "up" -> "down"; else -> a }), "Kaydırılamadı") } ?: noService
+            "click_nth" -> KusService.instance?.let { StepResult(it.clickIndex(a.toInt()), "Ekrandaki $a. öğeye tıklanamadı") } ?: noService
+            "torch" -> torch(a == "on")
+            "alarm" -> alarm(a)
             "swipe" -> swipe(a)
             "nav" -> {
                 val ok = KusService.instance?.global(a) == true
@@ -124,6 +128,22 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
         }
         return StepResult(true)
     }
+
+    private fun torch(on: Boolean): StepResult = try {
+        val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+        val id = cm.cameraIdList.firstOrNull {
+            cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        } ?: return StepResult(false, "Bu telefonda fener bulunamadı")
+        cm.setTorchMode(id, on); StepResult(true)
+    } catch (e: Exception) { StepResult(false, "Fener açılamadı") }
+
+    private fun alarm(hm: String): StepResult = try {
+        val (h, m) = hm.split(":").map { it.toInt() }
+        start(Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
+            .putExtra(android.provider.AlarmClock.EXTRA_HOUR, h).putExtra(android.provider.AlarmClock.EXTRA_MINUTES, m)
+            .putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, "Kuş Bakışı").putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true))
+        StepResult(true, "Alarm $hm için kuruldu.")
+    } catch (e: Exception) { StepResult(false, "Alarm kurulamadı") }
 
     private fun notify(text: String) {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
