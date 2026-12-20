@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Telefona özgü işler (erişilebilirlik, intent...). Test için sahtesi yazılır. */
 interface Platform {
@@ -37,39 +38,44 @@ class Controller(
     private val speak: (String) -> Unit = {},
 ) {
     private val timers = mutableListOf<Job>()
-    @Volatile private var stopped = false
+    @Volatile private var generation = 0L
 
     companion object { const val MAX_TIMERS = 10; const val MAX_STEPS = 20 }
 
     val pendingTimers: Int get() { timers.removeAll { !it.isActive }; return timers.size }
 
     fun stop() {
-        stopped = true
+        generation++
         timers.forEach { it.cancel() }
         timers.clear()
     }
 
     suspend fun handle(text: String) {
         if (router.isStop(text)) { stop(); say("Durdum."); return }
-        stopped = false
-        var cmds = router.route(text)
-        if (cmds == null && planner != null) {
-            cmds = try { planner.plan(text) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-            if (cmds != null) say("(yapay zekâ planı: " + cmds.joinToString(" → ") { "${it.verb} ${it.arg}".trim() } + ")")
+        if (text.length > 600 || Safety.secretReason(text).isNotEmpty() || Safety.forbiddenRequest(text)) {
+            say("Yapılamaz. Hassas bilgi, arama ve SMS desteklenmiyor.")
+            return
         }
-        if (cmds == null) { say("Anlayamadım: \"${text.take(60)}\"" + if (planner == null) " (yapay zekâ anahtarı girersen daha serbest cümleleri de anlarım)" else ""); return }
+        val ticket = ++generation
+        val local = router.route(text)
+        val cmds = local ?: if (planner != null && Safety.mayPlan(text)) {
+            try { planner.plan(text) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        } else null
+        if (ticket != generation) return
+        if (cmds.isNullOrEmpty()) { say("Komutu anlayamadım."); return }
         if (cmds.size > MAX_STEPS) { say("Adım sınırı aşıldı."); return }
         for (c in cmds) {
-            if (stopped) { say("Durduruldu."); return }
-            if (!step(c)) return
+            if (ticket != generation || !step(c, ticket)) return
+            if (local == null && c.verb == "say") return
         }
     }
 
-    private suspend fun step(cmd: Command): Boolean {
+    private suspend fun step(cmd: Command, ticket: Long): Boolean {
         val d = Safety.check(cmd)
         if (d.action == Action.DENY) { say("Yapılamaz: ${d.reason}"); return false }
         if (d.action == Action.CONFIRM) {
-            val ok = try { confirm(d.reason) } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
+            val ok = try { withTimeoutOrNull(15_000) { confirm(d.reason) } ?: false } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
+            if (ticket != generation) return false
             if (!ok) { say("Onay verilmedi, durdu."); return false }
             if (Safety.check(cmd).action == Action.DENY) return false
         }

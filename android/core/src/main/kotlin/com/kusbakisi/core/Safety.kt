@@ -2,18 +2,25 @@ package com.kusbakisi.core
 
 /** Güvenlik kapısı: bilinmeyen komut = reddedilir. Parola/kart/kimlik asla yazılmaz. */
 object Safety {
+    private val privateWords = Regex("""\b(?:pin|cvv|cvc|otp|passcode|kart(?:im|in|i|lar)?|tc|t c|kimlik|iban|dogrulama kodu|guvenlik kodu|api anahtar\w*)\b""")
+    private val forbidden = Regex("""\b(?:sms|mms|telefon|dialer|dial|call|calling|mesajlar|arama yap|sesli ara\w*|goruntulu ara\w*)\b""")
+    private val restrictedContext = Regex("""\b(?:ekran|mesaj|bildirim|yazi|pano|sohbet|parola|sifre|konum|bilgisayar|numara|kisi|ogrendik|aliskanlik|rutin|oku|paylas|gonder|sor)\w*""")
     private val card = Regex("(?<!\\d)(?:\\d[ -]?){12,18}\\d(?!\\d)")
     private val tckn = Regex("(?<!\\d)[1-9]\\d{10}(?!\\d)")
     private val secretWords = listOf("parola", "sifre", "password", "cvv", "pin kodu")
     private val riskyStems = listOf(
         "satin", "ode", "gonder", "sil", "kaldir", "onayla", "indir", "siparis", "paylas", "yayinla",
+        "hesap", "account", "giris", "cikis", "oturum", "login", "logout", "sign", "register", "kayit", "kaydet",
+        "para", "transfer", "havale", "eft", "abon", "begen", "like", "settings", "install", "save", "publish", "subscribe", "izin",
         "ayar", "kabul", "izin", "yukle", "send", "delete", "buy", "pay", "download", "remove", "purchase", "share", "post", "confirm",
     )
     private val downloadExt = listOf(".apk", ".exe", ".msi", ".zip", ".rar", ".7z", ".bat")
     const val MAX_TIMER_SECONDS = 43200
 
     fun secretReason(text: String): String {
-        val folded = Text.fold(text)
+        val folded = Text.fold(text.replace(Regex("[’'‘.]+"), " "))
+        if (privateWords.containsMatchIn(folded) || text.count { it.isDigit() } >= 11)
+            return "hassas bilgi kullanılamaz"
         val digits = folded.replace(Regex("(?<=\\d)[\\s.,:;/()_–—-]+(?=\\d)"), "")
         if (card.containsMatchIn(digits) || tckn.containsMatchIn(digits) || Regex("\\d{13,}").containsMatchIn(digits)) {
             return "kart/kimlik numarası yazılmaz"
@@ -23,27 +30,45 @@ object Safety {
     }
 
     fun isRisky(label: String): Boolean {
-        val words = Text.fold(label).split(" ")
+        val clean = Text.fold(label).replace(':', ' ').replace('.', ' ')
+        if ("log in" in clean || "log out" in clean || "rahatsiz etme" in clean) return true
+        val words = clean.split(" ")
         return words.any { w -> riskyStems.any { w.startsWith(it) } }
+    }
+
+    fun forbiddenRequest(text: String): Boolean {
+        val n = Text.fold(text)
+        return forbidden.containsMatchIn(n) || Regex("""\b(?:\d+|annemi|babami|beni) ara\b""").containsMatchIn(n)
+    }
+
+    fun mayPlan(text: String): Boolean {
+        val n = Text.fold(text)
+        return text.length in 1..300 && n.isNotEmpty() && secretReason(text).isEmpty() &&
+            !forbiddenRequest(text) && !restrictedContext.containsMatchIn(n) &&
+            n !in setOf("anlayamadim durdum", "anlayamadim", "durdum", "evet", "hayir")
+    }
+
+    private fun address(a: String): Decision {
+        val uri = runCatching { java.net.URI(a) }.getOrNull() ?: return deny("geçersiz adres")
+        if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrBlank() || uri.userInfo != null)
+            return deny("yalnızca http/https adresleri açılır")
+        val decoded = listOfNotNull(uri.host, uri.path, uri.query, uri.fragment).joinToString(" ")
+        if (secretReason(decoded).isNotEmpty() || '%' in decoded || forbiddenRequest(decoded)) return deny("adres güvenli değil")
+        return if (downloadExt.any { uri.path.orEmpty().lowercase().endsWith(it) } || isRisky(decoded))
+            Decision(Action.CONFIRM, "Adres onay gerektiriyor • ${uri.host}") else allow()
     }
 
     fun check(cmd: Command): Decision {
         val a = cmd.arg.trim()
+        if (secretReason(a).isNotEmpty()) return deny("Hassas bilgi kullanılamaz.")
         return when (cmd.verb) {
             "open_app" -> when {
                 a.isEmpty() || a.length > 40 -> deny("uygulama adı geçersiz")
-                Text.fold(a) in setOf("ayarlar", "ayar") -> Decision(Action.CONFIRM, "Ayarlar açılacak")
+                forbiddenRequest(a) -> deny("Arama ve SMS desteklenmiyor.")
+                isRisky(a) && Text.fold(a) != "hesap makinesi" -> Decision(Action.CONFIRM, "Uygulama açılacak • $a")
                 else -> allow()
             }
-            "open_url" -> {
-                val m = Regex("^(https?)://([^/\\s]+)(/\\S*)?$", RegexOption.IGNORE_CASE).find(a)
-                when {
-                    m == null -> deny("yalnızca http/https adresleri açılır")
-                    downloadExt.any { a.lowercase().substringBefore("?").endsWith(it) } -> Decision(Action.CONFIRM, "indirme olabilir: $a")
-                    secretReason(a).isNotEmpty() -> deny("adreste hassas içerik var")
-                    else -> allow()
-                }
-            }
+            "open_url" -> address(a)
             "search", "yt_search" -> if (a.isEmpty() || a.length > 120) deny("arama metni geçersiz")
                 else secretReason(a).let { if (it.isNotEmpty()) deny(it) else allow() }
             "media" -> if (a in setOf("next", "prev", "play", "pause", "toggle", "mute", "unmute")) allow() else deny("geçersiz medya komutu")
@@ -56,7 +81,8 @@ object Safety {
             "nav" -> if (a in setOf("back", "home", "recents", "notifications", "screenshot")) allow() else deny("geçersiz gezinme")
             "click_text" -> when {
                 a.isEmpty() || a.length > 60 -> deny("tıklanacak yazı geçersiz")
-                isRisky(a) -> Decision(Action.CONFIRM, "riskli düğme: $a")
+                forbiddenRequest(a) || "ara" in Text.fold(a).split(" ") -> deny("Arama ve SMS desteklenmiyor.")
+                isRisky(a) -> Decision(Action.CONFIRM, "Düğme • $a")
                 else -> allow()
             }
             "type" -> when {
@@ -74,8 +100,9 @@ object Safety {
             }
             "notify" -> if (a.isEmpty() || a.length > 120 || secretReason(a).isNotEmpty()) deny("hatırlatma metni geçersiz") else allow()
             "note_add" -> if (a.isEmpty() || a.length > 300 || secretReason(a).isNotEmpty()) deny("not geçersiz ya da hassas") else allow()
-            "note_list", "say", "timers_cancel", "stop" -> allow()
-            else -> deny("desteklenmeyen komut: ${cmd.verb}")
+            "say" -> if (a.length in 1..300) allow() else deny("geçersiz yanıt")
+            "note_list", "timers_cancel", "stop" -> allow()
+            else -> deny("desteklenmeyen komut")
         }
     }
 

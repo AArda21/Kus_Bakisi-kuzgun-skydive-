@@ -121,7 +121,7 @@ class SafetyTest {
     }
 
     @Test fun clickRiskyNeedsConfirm() {
-        assertEquals(Action.ALLOW, d("click_text", "giriş yap"))
+        assertEquals(Action.CONFIRM, d("click_text", "giriş yap"))
         for (w in listOf("Gönder", "Satın al", "Öde", "Sil", "Hesabı sil", "Paylaş", "Yükle")) assertEquals(Action.CONFIRM, d("click_text", w), w)
     }
 
@@ -213,9 +213,10 @@ class PlannerTest {
     private fun resp(content: String) = """{"choices":[{"message":{"role":"assistant","content":"${LlmPlanner.jsonEscape(content)}"}}]}"""
 
     @Test fun parsesOnlyKnownVerbsAndCaps() {
-        val cmds = LlmPlanner.parse("açıklama\n- open_app youtube\n`yt_search kedi videoları`\nrm -rf /\ncall 112\nmedia next\n1\n2\n3\n4\n5\nmedia pause\nmedia play")!!
-        assertEquals(listOf("open_app", "yt_search", "media", "media", "media"), cmds.map { it.verb })
-        assertTrue(cmds.size <= LlmPlanner.MAX_COMMANDS)
+        val cmds = LlmPlanner.parse("- open_app youtube\n`yt_search kedi videoları`\nmedia play")!!
+        assertEquals(listOf("open_app", "yt_search", "media"), cmds.map { it.verb })
+        assertNull(LlmPlanner.parse("open_app youtube\nrm -rf /\ncall 112\nmedia play"))
+        assertNull(LlmPlanner.parse("media next\n".repeat(LlmPlanner.MAX_COMMANDS + 1)))
         assertNull(LlmPlanner.parse("sadece sohbet"))
     }
 
