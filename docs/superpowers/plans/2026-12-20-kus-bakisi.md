@@ -335,3 +335,21 @@ Satır başına bir komut: `<fiil> <argüman>`. Geçerli fiiller ve anlamları:
 - **Kapsam:** akış 6 adımı → Task 2/4/3/6/5; durum şeridi ve Dur → Task 10/8; model zinciri + 429 + önbellek → Task 4; ekran durumu → Task 7; STT/uyandırma/bas-konuş → Task 9; Chrome 144+/ayrı profil → Task 5; ekran görüntüsü yalnızca son çare → Task 11; Kuzgun entegrasyonu → `api.KusBakisi` (Task 8). Aşama 2 maddeleri bilerek dışarıda.
 - **Tür tutarlılığı:** `Command`, `StepResult`, `ScreenState/TabInfo`, `Provider`, `Decision`, `RunReport` adları görevler arasında aynı.
 - **Doğrulanmamış varsayımlar (okulda gerçek çalıştırmada netleşir):** Chrome 144+ auto-connect'in `DevToolsActivePort` ile bağlanması (Task 5 Step 5), "kuş bakışı" sözünün STT'de tanınması (Task 9 Step 5), seda-v0.1 model dosyası adı/sürümü, ücretsiz model adları ve günlük limitleri.
+
+---
+
+## Ek görevler (kullanıcı isteği, 2026-12-20): gelişmiş karmaşık işler
+
+Karar: kullanıcı üç ekin birlikte yapılmasını istedi ("ikisi de" + fare/klavye + "çok gelişmiş"). Spotify uç noktaları 2026-12-20'de resmi dokümandan doğrulandı: `GET /me/playlists`, `GET /playlists/{id}/items` (alan `items.items[].item`; eskiden `track`), `POST /me/playlists`, `POST /playlists/{id}/items`; Şubat 2026'dan beri Geliştirici Modu → "Personal" katmanı, sahibi Premium olmalı, tek Client ID, en çok 5 kullanıcı.
+
+### Task 12: Gözlem döngüsü (`read`)
+**Files:** Modify `commands.py` (`read` fiili), `executors/__init__.py` (`StepResult.observation`, `StepResult.abort`), `executors/chrome.py` (`read`, `format_observation`), `planner.py` (history, `read` kuralı, `read` içeren plan önbelleğe alınmaz), `pipeline.py` (döngü: en çok 8 tur, 20 adım). Tests: `test_commands.py`, `test_chrome_executor.py`, `test_planner.py`, `test_pipeline.py`.
+**Interfaces:** `Planner.plan(text, state, failure=None, history: list[tuple[Command,str]] | None = None)`; gözlem yalnızca `user` metnine girer, `safe_user`a girmez (eğitimde kullanan sağlayıcıya gitmez).
+
+### Task 13: Spotify aracı (`spotify`)
+**Files:** Create `spotify.py` (PKCE giriş, `SpotifyClient`, `merge_uris`, `SpotifyExecutor`); Modify `commands.py`, `safety.py` (`spotify merge` onay ister), `router.py` ("tüm playlistlerimden karma playlist" modelsiz), `executors/__init__.py` (Dispatcher), `config.py` (`SPOTIFY_CLIENT_ID`, `SPOTIFY_PORT`), `api.py`. Tests: `test_spotify.py`.
+**Interfaces:** `SpotifyClient.playlists()`, `.playlist_track_uris(id) -> list[str] | None`, `.create_playlist(name, description) -> str`, `.add_items(id, uris)`, `.merge_playlists(name=None, shuffle=True) -> MergeResult`; `merge_uris(lists, shuffle, rng) -> list[str]` (tekrarsız, ilk görülen sıra, üst sınır 10000).
+
+### Task 14: Fare ve klavye (`executors/native.py`)
+**Files:** Create `executors/native.py` (`NativeExecutor`, `ElementInfo`, `move_duration`, `WindowsBackend`); Modify `commands.py` (`mouse_move, click_at, double_click, right_click, type_native, click_name, focus_window, list_controls`), `safety.py`, `router.py`, `executors/__init__.py` (`Dispatcher.preflight`), `pipeline.py` (preflight + abort), `vision.py` (`click_at` önerisi), `api.py`. Tests: `test_native.py`.
+**Interfaces:** `Backend` protokolü: `move`, `click`, `write`, `screen_size`, `element_at`, `focused_element`, `find_control`, `focus_window`, `list_controls`; `Dispatcher.preflight(cmd) -> Decision` (parola alanı → deny, alan okunamadıysa → confirm, imlecin altındaki riskli öğe → confirm).
