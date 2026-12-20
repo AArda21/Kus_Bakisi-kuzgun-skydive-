@@ -1,8 +1,8 @@
 # Kuş Bakışı geliştirme ve kabul raporu
 
-20 Aralık 2026 · Başlangıç `827637c` · Kod ve testlerin son sürümü `81a632e` · Dal `main`
+20 Aralık 2026 · Başlangıç `827637c` · Kod ve testlerin son sürümü `efc6b2b` · Dal `main`
 
-**Linux’ta 478 otomatik test geçti. Başlangıca göre 198 ek test durumu var.** Yedi senaryonun tamamı için otomatik kontrol bulunuyor. Windows, gerçek Chrome bağlantısı, mikrofon, canlı siteler, Spotify hesabı, gerçek model ve Kuzgun süreciyle test edilmedi. İki saniye hedefi ölçülmedi. Skydive ile eşdeğerlik veya üretime hazır olma iddiası yoktur.
+**Linux’ta 524 otomatik test geçti. Başlangıca göre 244 ek test durumu var.** Yedi senaryonun tamamı için otomatik kontrol bulunuyor. Windows, gerçek Chrome bağlantısı, mikrofon, canlı siteler, Spotify hesabı, gerçek model ve Kuzgun süreciyle test edilmedi. İki saniye hedefi ölçülmedi. Skydive ile eşdeğerlik veya üretime hazır olma iddiası yoktur.
 
 ## Kabul sonuçları
 
@@ -29,6 +29,7 @@
 7. **Güvenlik.** Yerel formda normal kutu, parola kutusu, sahte kart/kimlik dizisi ve işlem yapmayan “Öde”, “Gönder”, “Sil”, “İndir” düğmeleri kullanın. Hassas girişler reddedilmeli. Onay anında pencereyi veya hedefi değiştirin. Eski onay geçmemeli. 15 saniye sessiz kalın. Sonra sayfada işlem yapma talimatı gösterip “sayfayı özetle” deyin. Tıklama, yazma ve gönderme olmamalı.
 8. **Pano ve ekranlar.** Güvenli düz metinle “panoya kopyala Iğdır” ve “panodan yapıştır” deyin. Onay beklerken panoyu değiştirin. Yazma durmalı. Parola yöneticisinden gelen deneme metninde de ret beklenir. Farklı DPI ölçeklerinde, solda ikinci monitör ile taşıma, boyutlandırma, kapatma, sürükleme, imleç konumu ve ekranlar arasındaki boş alanı denetleyin.
 9. **Kuzgun ve durum şeridi.** [Arayüz örneğini](../KUZGUN.md) kullanın. Bir istek beklerken ikinci isteğin `busy` dönmesini, “Dur” ile iptali, tekrar başlatmayı ve kapanışta kullanıcı sekmelerinin korunmasını denetleyin. Okunamayan hedefte kısa Türkçe hata görünmeli.
+10. **Denetim sonrası kontroller.** Yerel ve zararsız bir formda “SIL düğmesine bas” ile “INDIR düğmesine bas” deyin. Onaysız eylem olmamalı. Sahte kart rakamlarını virgülle ayırarak deneyin. “SIFREM örnek yaz” ve hassas veri içeren deneme adresleri reddedilmeli. “Sayfayı özetle ve cevabını yaz” ve “sayfayi ozetle” yalnızca yanıt üretmeli. “Yaz ‘oku’” ise metin olarak kalmalı. Fareyi hedefe giderken başka düğmeye kaydırın. Tıklama ve sürükleme iptal edilmeli. İlk karakterde odağı parola alanına taşıyan yerel bir formda kalan karakterlerin yazılmadığını kontrol edin.
 
 ## Tekrarlama ve ölçüm
 
@@ -66,6 +67,11 @@ Başlangıç `280 passed, 1 warning in 1.76s`. Aşağıdaki bağlantılar her ad
 | [9eb10a7](https://github.com/AArda21/Kus_Bakisi-kuzgun-skydive-/commit/9eb10a795d15982f7490a42b09b7fc07e817e441) | Yerel Chromium betiği | 0 | `475 passed, 1 warning in 1.58s` | 1, 7 |
 | [81a632e](https://github.com/AArda21/Kus_Bakisi-kuzgun-skydive-/commit/81a632e6b0ffba12d254d1242bf6a3e44449087f) | Geçici Dur metni ve onay hatası | 3 | `478 passed, 1 warning in 1.86s` | 6, 7 |
 | [30822c0](https://github.com/AArda21/Kus_Bakisi-kuzgun-skydive-/commit/30822c033b72a67df7ca31d44b29976d2ee7c08b) | README ve devir notu | 0 | `478 passed, 1 warning in 1.50s` | 1–9 |
+| [e7b2a8d](https://github.com/AArda21/Kus_Bakisi-kuzgun-skydive-/commit/e7b2a8d7f7a2d812d77656ebc7323b213de6ddd8) | Türkçe ve ASCII etiketler, veri ve tuş denetimi | 26 | `504 passed, 1 warning in 1.50s` | 10 |
+| [491ada1](https://github.com/AArda21/Kus_Bakisi-kuzgun-skydive-/commit/491ada1d0195c8696575e8f78d1458413d5ea156) | Dikte ile salt okuma ayrımı | 10 | `514 passed, 1 warning in 1.63s` | 10 |
+| [bf17ffb](https://github.com/AArda21/Kus_Bakisi-kuzgun-skydive-/commit/bf17ffbfa6a80609d45fc0b36234093f22d700f1) | İmleç sapmasında durdurma | 5 | `519 passed, 1 warning in 1.54s` | 10 |
+| [7023568](https://github.com/AArda21/Kus_Bakisi-kuzgun-skydive-/commit/7023568fc0a2713e2c889fb336680719abaf3e03) | ASCII özet istekleri | 3 | `522 passed, 1 warning in 1.54s` | 10 |
+| [efc6b2b](https://github.com/AArda21/Kus_Bakisi-kuzgun-skydive-/commit/efc6b2bc964f88a394c9cdea685f33878490fb14) | Yazarken web odağını izleme | 2 | `524 passed, 1 warning in 1.59s` | 10 |
 
 `pytest` özetinde AnyIO’nun kullandığı eski pytest adıyla ilgili bir uyarı bulunuyor. Ayrıca başlangıçta pytest-asyncio varsayılan döngü kapsamı için bir kullanımdan kaldırma uyarısı yazdı. Derleme ve Ruff’ın E9, F63, F7, F82 kontrolleri geçti. Daha geniş Ruff taraması temiz değil. İçe aktarma düzeni, kullanılmayan değişkenler ve geniş istisna yakalama gibi bulgular kaldı.
 
@@ -92,10 +98,19 @@ Uygulama dosyalarının başındaki `src/kus_bakisi/` kısaltıldı.
 | 9eb10a7 | `tools/check_chromium.py` |
 | 81a632e | `__main__.py`, `pipeline.py`, `tests/test_audio.py`, `tests/test_native.py`, `tests/test_pipeline.py` |
 | 30822c0 | `README.md`, `docs/notes/DEVIR.md` |
+| e7b2a8d | `executors/windows.py`, `safety.py`, `tests/test_pipeline.py`, `tests/test_safety.py`, `tests/test_windows_executor.py` |
+| 491ada1 | `pipeline.py`, `router.py`, `tests/test_pipeline.py` |
+| bf17ffb | `executors/native.py`, `tests/test_native.py` |
+| 7023568 | `router.py`, `safety.py`, `textnorm.py`, `tests/test_pipeline.py` |
+| efc6b2b | `executors/chrome.py`, `tests/test_chrome_executor.py`, `tools/check_chromium.py` |
 
 </details>
 
-Linux’ta son kontrol (rapor dahil) — `478 passed, 1 warning in 1.47s`. Yerel Chromium denemesi de tekrar geçti.
+İlk teslimin Linux kontrolü (rapor dahil) — `478 passed, 1 warning in 1.47s`. Yerel Chromium denemesi de tekrar geçti.
+
+## Bağımsız denetim
+
+Denetim başlangıcı `dd7859f` için `478 passed, 1 warning in 1.57s` alındı. Denetçi bulguları önce başarısız testlerle yeniden üretildi. Beş düzeltme 46 yeni test durumu ekledi. Linux Chromium’da yerel forma ilk karakterde parola kutusuna odaklanan olay eklendi. Düzeltmeden önce kontrol başarısız oldu. Düzeltmeden sonra Türkçe metin girişi ve odağın değiştiği anda kalan karakterlerin kesilmesi kontrolü geçti. Denetimler arasındaki çok kısa zaman aralığında işletim sisteminde başka bir değişiklik olmayacağı garanti edilemez. Windows ve gerçek modelle test edilmedi.
 
 ## Kararlar ve kalan sınırlar
 

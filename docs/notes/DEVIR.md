@@ -1,6 +1,6 @@
 # Devir notu (Astra / Codex için)
 
-20 Aralık 2026 — `ASTRA_GELISTIRME.md` kapsamındaki değişiklikler için [kabul raporuna](ASTRA_RAPOR.md) bakın. Linux’ta başlangıçta 280, son kontrolde 478 pytest testi geçti. Windows ve gerçek modelle test edilmedi.
+20 Aralık 2026 — `ASTRA_GELISTIRME.md` kapsamındaki değişiklikler için [kabul raporuna](ASTRA_RAPOR.md) bakın. Linux’ta başlangıçta 280, bağımsız denetim sonrasında 524 pytest testi geçti. Windows ve gerçek modelle test edilmedi.
 Okuma sırası: README.md → docs/superpowers/plans/2026-12-20-kus-bakisi.md → docs/notes/ilerleme-defteri.md (kararlar, "Ruling" satırları) → docs/notes/kontrol-agenti-emirleri.md (inceleme bulguları ve uygulananlar).
 
 ## Değişmez kurallar
@@ -24,6 +24,7 @@ Aşağıdakiler Windows’ta test edilmedi. Linux Chromium denemesinde yalnızca
 - Tüm ekran görüntüsü ile UIA eşlemesi, görsel yeniden deneme, salt okuma, sağlayıcıların güncel model adları ve veri politikaları. Gerçek modelle test edilmedi.
 - Spotify hesap izni ve özel liste oluşturma, geliştirici modunda 403 olasılığı. Gerçek hesapta test edilmedi.
 - Durum şeridi, Kuzgun süreciyle bütünleşme, ölçüm komutunun gerçek konuşma ve bağlantı süreleri. İki saniye hedefi ölçülmedi.
+- Bağımsız denetimde eklenen kontroller Windows’ta test edilmedi. Yerel deneme formunda ilk karakterden sonra odak değişimini, imleç sapmasını, “SIL” ve “INDIR” etiketleri için onayı, virgülle ayrılan hassas sayıların reddini ve “sayfayi ozetle” isteğinde salt okumayı doğrulayın. Ayrıntılar [rapordaki 10. adımda](ASTRA_RAPOR.md).
 
 ## Bilinen sınırlar
 
