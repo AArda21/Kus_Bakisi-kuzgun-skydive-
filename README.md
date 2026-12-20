@@ -75,6 +75,11 @@ Tırnaksız “yaz …” ifadesinden sonra cümlenin geri kalanı dikte kabul e
 - Arama kısayolları: "fatsa hava durumu", "namaz vakitleri", "dolar kuru", "puan durumu"; "fatsa yol tarifi" (Haritalar).
 - Okul siteleri: "e-okul aç", "mebbis aç" (yalnızca sayfayı açar, giriş yapılmaz).
 
+- YouTube Shorts kaydırma: "youtubeta which house do you choose to relax videolarını kaydır" (aramayı açar, ilk Short'a girer, 10 video 6'şar sn aralıkla kaydırır); "20 video kaydır", "10 video kaydır 4 saniyede bir". "Dur" durdurur.
+- Proje belleği: "proje belleğine ekle: kuş bakışı: Chrome testi bekliyor", "aktif proje kuş bakışı", "kuş bakışı projesini göster". `%LOCALAPPDATA%\KusBakisi\projeler.json` (yerel; hassas içerik kaydedilmez).
+- Claude ↔ ChatGPT iletişimi: "claude ile gpt arası iletişim kur: <konu>" veya "şu projeyi ilerlet". İki sekme açar; Claude'un yanıtını bir ARABULUCU MODEL ChatGPT'ye hitap eden yeni bir mesaja çevirir (kopyalamaz), ChatGPT'nin yanıtını da aynı şekilde Claude'a iletir; varsayılan 3 tur (en çok 6). Başlamadan HER ZAMAN onay ister; proje notları ve konu bu iki servise gider. Arabulucu yalnızca verisini eğitimde kullanmayan sağlayıcılarla çalışır (Groq/Cerebras/NVIDIA anahtarı gerekir); yoksa kısa bir şablonla iletir. Yanıtlar veri sayılır, komut olarak çalıştırılmaz; kart/kimlik/parola algılanırsa durur; "Dur" keser. Tur sonunda özet proje belleğine yazılır.
+  Yanıt okuma ve kutu seçicileri (claude.ai / chatgpt.com) gerçek sitelerde DOĞRULANMADI; site arayüzü değişirse bozulabilir.
+
 > Bunların hepsi yalnızca sahte nesnelerle test edildi; Windows/gerçek siteler okulda denenmeli.
 
 ## Sınırlar ve gizlilik

@@ -63,6 +63,7 @@ class Page:
         self.gotos, self.text_map, self.sel_map = [], {}, {}
         self.keyboard, self.mouse, self.active_type, self.fail = Kb(self), Mouse(), "text", None
         self.inserted = []
+        self.reply_seq = []
         self.fronted = False
         self.read_data = {}
         self.active_id = "first"
@@ -122,6 +123,9 @@ class Page:
         if "/*media*/" in js:
             self.media_calls.append(arg)
             return self.media_result
+        if "/*reply*/" in js:
+            seq = self.reply_seq or [{"text": "", "busy": False}]
+            return seq.pop(0) if len(seq) > 1 else seq[0]
         if "getSelection" in js:
             return self.selection
         if "scrollTo" in js:

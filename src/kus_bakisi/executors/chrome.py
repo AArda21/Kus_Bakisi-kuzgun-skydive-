@@ -43,6 +43,14 @@ YT_SKIP_SEL = ".ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-mod
 YT_KEYS = {"captions": "c", "theater": "t", "mini": "i"}
 AI_URLS = {"claude": "https://claude.ai/new", "chatgpt": "https://chatgpt.com"}
 AI_BOX = 'div[contenteditable="true"], textarea'
+REPLY_JS = """/*reply*/(who) => {
+  const sel = who === 'chatgpt' ? '[data-message-author-role="assistant"]'
+    : '.font-claude-message, .font-claude-response, [data-testid="assistant-message"]';
+  const els = document.querySelectorAll(sel);
+  const text = els.length ? els[els.length - 1].innerText : '';
+  const busy = !!document.querySelector('button[data-testid="stop-button"], button[aria-label*="Stop" i], button[aria-label*="Durdur" i], [data-is-streaming="true"]');
+  return {text: text.slice(0, 6000), busy};
+}"""
 PAGE_TEXT_JS = "(document.body.innerText || '').slice(0, 6000)"
 SCROLL_TOP_JS = "window.scrollTo({top: 0})"
 SCROLL_BOTTOM_JS = "window.scrollTo({top: document.documentElement.scrollHeight})"
@@ -206,6 +214,34 @@ class ChromeExecutor:
         self._cur = pages[-1] if pages else await self._ctx.new_page()
         return self._cur
 
+    async def ai_open(self, who: str):
+        page = await self._ctx.new_page()
+        await page.goto(AI_URLS[who], wait_until="domcontentloaded")
+        try:
+            await page.wait_for_selector(AI_BOX, state="visible", timeout=20000)
+        except Exception as e:  # noqa: BLE001
+            raise RuntimeError(f"{who} yazı kutusu bulunamadı (oturum açık olmayabilir)") from e
+        return page
+
+    async def ai_send(self, page, text: str) -> None:
+        await page.click(AI_BOX)
+        await page.keyboard.insert_text(text)
+        await page.keyboard.press("Enter")
+
+    async def ai_read(self, page, who: str, timeout: float = 150.0) -> str:
+        """Yanıt bitene (meşgul değil, metin iki ölçüm aynı) kadar bekler; süre dolarsa elindekini döndürür."""
+        waited, last, text = 0.0, None, ""
+        while waited <= timeout:
+            await self._sleep(2)
+            waited += 2
+            data = await page.evaluate(REPLY_JS, who)
+            text = str((data or {}).get("text", "")).strip()
+            busy = bool((data or {}).get("busy"))
+            if text and not busy and text == last:
+                return text
+            last = text
+        return text
+
     async def _locate(self, page, cmd):
         if cmd.verb == "click":
             loc = page.get_by_text(cmd.arg, exact=False)
@@ -352,6 +388,31 @@ class ChromeExecutor:
                 await page.reload()
             else:
                 await page.evaluate(SCROLL_TOP_JS if arg == "top" else SCROLL_BOTTOM_JS)
+        elif v == "yt_shorts":
+            page = await self._page()
+            await page.goto(f"https://www.youtube.com/results?search_query={quote(arg + ' #shorts')}", wait_until="domcontentloaded")
+            try:
+                await page.wait_for_selector('a[href^="/shorts/"]', state="visible", timeout=10000)
+            except Exception:  # noqa: BLE001
+                return StepResult(False, "Short bulunamadı", retryable=False)
+            loc = page.locator('a[href^="/shorts/"]')
+            for i in range(min(await loc.count(), 5)):
+                if await loc.nth(i).is_visible():
+                    await loc.nth(i).click()
+                    return StepResult(True)
+            return StepResult(False, "Short bulunamadı", retryable=False)
+        elif v == "swipe":
+            n, sec = (int(x) for x in arg.split())
+            page = await self._page()
+            u = urlsplit(page.url)
+            host = (u.hostname or "").removeprefix("www.").removeprefix("m.")
+            key = next((nxt for h, prefix, nxt, _ in NEXT_PREV_KEYS
+                        if (host == h or host.endswith("." + h)) and u.path.startswith(prefix) and prefix != "/watch"), None)
+            if key is None:
+                return StepResult(False, "bu sayfada video kaydırma tuşu bilinmiyor", retryable=False)
+            for _ in range(n):
+                await page.keyboard.press(key)
+                await self._sleep(float(sec))
         elif v == "yt":
             page = await self._page()
             host = (urlsplit(page.url).hostname or "").removeprefix("www.").removeprefix("m.")

@@ -87,13 +87,14 @@ class RunReport:
 
 class Pipeline:
     def __init__(self, router, planner, dispatcher, watcher, on_event: Callable[[str, str], None] | None = None,
-                 vision=None, screenshot_fn=None, sleep=asyncio.sleep, workflows=None, notes=None):
+                 vision=None, screenshot_fn=None, sleep=asyncio.sleep, workflows=None, notes=None, projects=None, relay_fn=None):
         self.router, self.planner, self.dispatcher, self.watcher = router, planner, dispatcher, watcher
         self.vision, self.screenshot_fn = vision, screenshot_fn
         self._on_event = on_event
         self._stop = asyncio.Event()
         self._active: asyncio.Task | None = None
         self._sleep, self.workflows, self.notes = sleep, workflows, notes
+        self.projects, self.relay_fn = projects, relay_fn
         self.timers: dict[int, asyncio.Task] = {}
         self._timer_seq = 0
         self._in_workflow = False
@@ -233,7 +234,7 @@ class Pipeline:
             if cmds and only_dictated_reads(text) and cmds[-1].verb in {"notepad_write", "type_native", "clipboard_set"} and all(
                     c.verb in {"launch", "type_native", "notepad_write", "clipboard_set"} for c in cmds):
                 self._read_only = False
-            elif not (cmds and all(c.verb in {"note_list", "selection"} for c in cmds)):
+            elif not (cmds and all(c.verb in {"note_list", "selection", "project_show"} for c in cmds)):
                 cmds = None
         if cmds == []:
             return "none", "noise"
@@ -259,7 +260,7 @@ class Pipeline:
         if len(steps) >= MAX_STEPS and cmd.verb != "done":
             notes.append(f"Adım sınırına ({MAX_STEPS}) ulaşıldı.")
             return "limit"
-        if self._read_only and cmd.verb not in {"read", "selection", "note_list", "list_controls", "look", "answer", "done"}:
+        if self._read_only and cmd.verb not in {"read", "selection", "note_list", "project_show", "list_controls", "look", "answer", "done"}:
             notes.append("Salt okuma modunda bu işleme izin verilmedi.")
             steps.append((Command(cmd.verb), StepResult(False, "salt okuma")))
             return "denied"
@@ -312,6 +313,10 @@ class Pipeline:
         self._emit("working", action_name(cmd) if private else format_command(cmd))
         if cmd.verb == "look":
             return await self._look(confirm, steps, notes)
+        if cmd.verb in {"project_note", "project_set", "project_show"}:
+            return self._project_step(cmd, steps, notes)
+        if cmd.verb == "relay":
+            return await self._relay_step(cmd, steps, notes)
         if cmd.verb == "say":
             if check(cmd).action == "deny":
                 return "denied"
@@ -346,6 +351,50 @@ class Pipeline:
             notes.append(explain(cmd, res.detail))
             return "failed"
         return "ok"
+
+    def _project_step(self, cmd: Command, steps, notes) -> str:
+        store = self.projects
+        if store is None:
+            notes.append("Proje belleği kapalı.")
+            steps.append((cmd, StepResult(False, "proje belleği kapalı")))
+            return "failed"
+        ok = True
+        if cmd.verb == "project_note":
+            name, _, text = cmd.arg.partition("|")
+            ok = store.add_note(name, text)
+            notes.append(f"'{name.strip()}' projesine not eklendi." if ok else "Not eklenemedi (uzun ya da hassas içerik).")
+        elif cmd.verb == "project_set":
+            ok = store.set_active(cmd.arg)
+            notes.append(f"Aktif proje: {store.active}" if ok else "Proje adı geçersiz.")
+        else:
+            name = cmd.arg.strip() or store.active
+            ctx = store.context(name) if name else ""
+            notes.append(ctx or "Proje belleği boş ya da aktif proje yok.")
+        steps.append((cmd, StepResult(ok)))
+        return "ok" if ok else "failed"
+
+    async def _relay_step(self, cmd: Command, steps, notes) -> str:
+        rounds_s, _, rest = cmd.arg.partition("|")
+        project, _, topic = rest.partition("|")
+        project, topic = project.strip(), topic.strip()
+        store = self.projects
+        project = project or (store.active if store else "")
+        if not topic and not project:
+            notes.append("Önce bir proje adı söyle (örn. 'aktif proje X') ya da konu ver.")
+            steps.append((cmd, StepResult(False, "proje/konu yok")))
+            return "failed"
+        context = store.context(project) if (store and project) else ""
+        topic = topic or f"'{project}' projesini bir adım ilerletin: mevcut durumu değerlendirin ve sıradaki en önemli adımı birlikte belirleyin"
+        if self.relay_fn is None:
+            notes.append("Claude/ChatGPT köprüsü kapalı.")
+            steps.append((cmd, StepResult(False, "köprü kapalı")))
+            return "failed"
+        res = await self.relay_fn(topic, context, int(rounds_s), self._stop.is_set, lambda s, t: self._emit(s, t))
+        notes.append(res.message)
+        if store and project and res.transcript:
+            store.add_log(project, res.log_text())
+        steps.append((cmd, StepResult(res.ok, "" if res.ok else res.message)))
+        return "ok" if res.ok else "failed"
 
     def _note_step(self, cmd: Command, steps, notes) -> str:
         store = self.notes

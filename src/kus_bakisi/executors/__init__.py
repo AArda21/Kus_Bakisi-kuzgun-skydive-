@@ -20,7 +20,7 @@ class Executor(Protocol):
     async def run(self, cmd: Command) -> StepResult: ...
 
 
-CHROME_VERBS = frozenset({"yt", "ask", "tab", "zoom", "social", "selection", "media", "nav", "read", "open", "search", "click", "click_nth", "type", "switch_tab", "close_tab", "scroll"})
+CHROME_VERBS = frozenset({"yt_shorts", "swipe", "yt", "ask", "tab", "zoom", "social", "selection", "media", "nav", "read", "open", "search", "click", "click_nth", "type", "switch_tab", "close_tab", "scroll"})
 WINDOWS_VERBS = frozenset({"launch", "key", "wait", "volume"})
 NATIVE_VERBS = frozenset({"mouse_move", "click_at", "double_click_at", "right_click_at", "type_native",
                           "uia", "notepad_write", "window_move", "window_resize", "window_close",

@@ -18,6 +18,7 @@ from .router import route
 from .executors.native import NativeExecutor, WindowsBackend
 from .workflows import Workflows
 from .notes import Notes
+from .bridge import ChromeOps, ProjectMemory, make_rewriter, run_relay
 from .spotify import SpotifyAuth, SpotifyClient, SpotifyExecutor, TokenStore
 from .state import StateWatcher
 
@@ -34,7 +35,8 @@ class KusBakisi:
         self.windows = WindowsExecutor()
         self.watcher = StateWatcher(self.chrome.tabs, self.windows.windows)
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "KusBakisi"
-        planner = Planner(build_chain(self.settings), PlanCache(base / "plans.json"))
+        self._chain = build_chain(self.settings)
+        planner = Planner(self._chain, PlanCache(base / "plans.json"))
         vision = VisionFallback(build_vision_chain(self.settings), enabled=self.settings.vision_enabled)
         self.native = self._make_native()
         cid, port = self.settings.spotify_client_id, self.settings.spotify_port
@@ -42,7 +44,16 @@ class KusBakisi:
             (lambda: SpotifyClient(SpotifyAuth(cid, f"http://127.0.0.1:{port}/callback", TokenStore(), port=port)))
             if cid else None)
         self.pipeline = Pipeline(route, planner, Dispatcher(self.chrome, self.windows, self.spotify, self.native), self.watcher, on_event,
-                                 vision=vision, screenshot_fn=default_screenshot, workflows=Workflows(base / "isler.json"), notes=Notes(base / "notlar.json"))
+                                 vision=vision, screenshot_fn=default_screenshot, workflows=Workflows(base / "isler.json"), notes=Notes(base / "notlar.json"),
+                                 projects=ProjectMemory(base / "projeler.json"), relay_fn=self._relay)
+
+    async def _relay(self, topic, context, rounds, stopped, emit):
+        rewrite = make_rewriter(self._chain) or self._no_rewrite
+        return await run_relay(ChromeOps(self.chrome), rewrite, topic, context, rounds, stopped, emit)
+
+    @staticmethod
+    async def _no_rewrite(*_a):
+        return ""
 
     @staticmethod
     def _make_native():

@@ -134,6 +134,26 @@ def check(cmd: Command) -> Decision:
                 return Decision("deny", reason)
         what = {"@secili": "seçili metin", "@sayfa": "bu sayfanın içeriği"}.get(text, "yazdığın metin")
         return Decision("confirm", f"{what} {'Claude' if who == 'claude' else 'ChatGPT'} sohbetine gönderilecek")
+    elif cmd.verb == "relay":
+        m = re.fullmatch(r"([1-6])\|([^|]{0,40})\|(.*)", arg, re.S)
+        if not m or len(m.group(3)) > 500 or secret_reason(m.group(3)) or secret_reason(m.group(2)):
+            return Decision("deny", "relay <tur 1-6>|<proje>|<konu (en çok 500 karakter)>")
+        return Decision("confirm", f"Claude ve ChatGPT arasında {m.group(1)} tur otomatik yazışma başlatılacak; konu ve proje "
+                                   "notların bu iki servise gönderilecek")
+    elif cmd.verb == "project_note":
+        name, sep, text = arg.partition("|")
+        if not sep or not 0 < len(name.strip()) <= 40 or not text.strip() or len(text) > 300 or secret_reason(text):
+            return Decision("deny", "proje notu geçersiz ya da hassas içerik taşıyor")
+    elif cmd.verb in {"project_set", "project_show"}:
+        if len(arg.strip()) > 40 or (cmd.verb == "project_set" and not arg.strip()):
+            return Decision("deny", "proje adı geçersiz")
+    elif cmd.verb == "yt_shorts":
+        if not arg.strip() or len(arg) > 100 or secret_reason(arg):
+            return Decision("deny", "arama metni geçersiz")
+    elif cmd.verb == "swipe":
+        m = re.fullmatch(r"(\d{1,2}) (\d{1,2})", arg.strip())
+        if not m or not 1 <= int(m.group(1)) <= 50 or not 2 <= int(m.group(2)) <= 60:
+            return Decision("deny", "swipe <1-50 video> <2-60 sn>")
     elif cmd.verb == "say":
         if len(arg) > 500:
             return Decision("deny", "yanıt çok uzun")

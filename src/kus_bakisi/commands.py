@@ -8,9 +8,9 @@ VERBS = frozenset({
     "switch_tab", "close_tab", "scroll", "wait", "done", "read", "spotify",
     "mouse_move", "click_at", "double_click_at", "right_click_at", "type_native", "click_name",
     "uia", "notepad_write", "window_move", "window_resize", "window_close",
-    "clipboard_set", "clipboard_paste", "hold", "focus_window", "list_controls", "drag", "wheel", "look", "media", "nav", "social", "selection", "volume", "tab", "zoom", "yt", "ask", "note_add", "note_list", "say", "later", "notify", "timers_cancel",
+    "clipboard_set", "clipboard_paste", "hold", "focus_window", "list_controls", "drag", "wheel", "look", "media", "nav", "social", "selection", "volume", "tab", "zoom", "yt", "ask", "note_add", "note_list", "say", "relay", "project_note", "project_set", "project_show", "yt_shorts", "swipe", "later", "notify", "timers_cancel",
 })
-_NO_ARG = {"window_close", "clipboard_paste", "close_tab", "done", "read", "list_controls", "look", "selection", "timers_cancel", "note_list"}
+_NO_ARG = {"window_close", "clipboard_paste", "close_tab", "done", "read", "list_controls", "look", "selection", "timers_cancel", "note_list", "project_show"}
 MAX_WAIT = 5
 
 

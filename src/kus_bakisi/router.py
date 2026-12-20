@@ -120,6 +120,14 @@ _ASK = re.compile(r"^(claude|chat ?gpt|gpt)\s*['’]?\s*(?:a|e|ye|ya)\s+(?:şunu
 _ASK_SEL = re.compile(r"^(?:seçili (?:yazıyı|metni)|seçtiğim (?:yazıyı|metni))\s+(claude|chat ?gpt|gpt)\s*['’]?\s*(?:a|e|ye|ya)\s+(?:gönder|sor)$", re.I)
 _ASK_PAGE = re.compile(r"^(?:bu sayfayı|sayfayı)\s+(claude|chat ?gpt|gpt)\s*['’]?\s*(?:a|e|ye|ya)\s+(?:özetlet|özetlet|sor|gönder)$", re.I)
 _now = datetime.now
+_RELAY = re.compile(r"^(?:claude|chat ?gpt|gpt) (?:ile|ve) (?:claude|chat ?gpt|gpt)(?: arası| arasında)? (?:iletişim kur|iletişim kursun|konuşsun|konuşsunlar|tartışsın|tartışsınlar|haberleşsin)(?:\s*[:,]\s*(.*))?$", re.I | re.S)
+_PROJ_ADV = re.compile(r"^(?:(.+?) projesini|bu projeyi|şu projeyi|projeyi) ilerlet$", re.I)
+_PROJ_NOTE1 = re.compile(r"^(?:proje belleğine ekle|projeye not ekle)\s*:\s*(.+?)\s*:\s*(.+)$", re.I | re.S)
+_PROJ_NOTE2 = re.compile(r"^(.+?) projesine not ekle\s*:\s*(.+)$", re.I | re.S)
+_PROJ_SET = re.compile(r"^aktif proje\s*:?\s*(.+)$", re.I)
+_PROJ_SHOW = re.compile(r"^(?:(.+?) projesini (?:göster|oku)|proje belleğini (?:oku|göster))$", re.I)
+_YT_SHORTS = re.compile(r"^(?:youtube|yt)\s*['’]?\s*(?:ta|da|te|de)?\s+(.+?)\s+(?:videolarını|videoları|shortslarını|shortsları)\s+(?:aç ve\s+)?kaydır$", re.I | re.S)
+_SWIPE = re.compile(r"^(\d{1,2}) (?:tane )?(?:video )?kaydır(?: (\d{1,2}) saniyede bir)?$")
 _DAYS = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
 _MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]
 _MATH_WORDS = {"artı": "+", "eksi": "-", "çarpı": "*", "kere": "*", "bölü": "/", "üssü": "**"}
@@ -130,6 +138,10 @@ _TRANSLATE = re.compile(r"^['\"‘“]?(.+?)['\"’”]?(?:['’]?(?:yı|yi|yu|y
 _DIRECTIONS = re.compile(r"^(.+?)\s+(?:yol tarifi|rota)(?: al| göster| ver)?$")
 _SEARCH_TAILS = ("hava durumu", "namaz vakitleri", "namaz vakti")
 _SEARCH_FIXED = {"dolar kuru", "euro kuru", "altın fiyatları", "gram altın", "maç sonuçları", "puan durumu", "döviz kurları"}
+
+
+def _pname(raw: str | None) -> str:
+    return " ".join(tr_lower(raw or "").split())
 
 
 def _calc(text: str) -> str | None:
@@ -402,6 +414,28 @@ def route(text: str) -> list[Command] | None:
         if am:
             who = "claude" if am.group(1).lower() == "claude" else "chatgpt"
             return [Command("ask", f"{who} {tail or am.group(2).strip()}")]
+    raw = text.strip()
+    rm = _RELAY.match(raw)
+    if rm:
+        return [Command("relay", f"3||{(rm.group(1) or '').strip()}")]
+    pm0 = _PROJ_ADV.match(raw)
+    if pm0:
+        return [Command("relay", f"3|{_pname(pm0.group(1))}|")]
+    pn = _PROJ_NOTE1.match(raw) or _PROJ_NOTE2.match(raw)
+    if pn:
+        return [Command("project_note", f"{_pname(pn.group(1))}|{pn.group(2).strip()}")]
+    ps = _PROJ_SET.match(raw)
+    if ps:
+        return [Command("project_set", _pname(ps.group(1)))]
+    psh = _PROJ_SHOW.match(raw)
+    if psh:
+        return [Command("project_show", _pname(psh.group(1)))]
+    ys = _YT_SHORTS.match(raw)
+    if ys and len(ys.group(1)) <= 100 and not secret_reason(ys.group(1)):
+        return [Command("yt_shorts", ys.group(1).strip()), Command("swipe", "10 6")]
+    sw = _SWIPE.match(normalize(text))
+    if sw:
+        return [Command("swipe", f"{int(sw.group(1))} {sw.group(2) or 6}")]
     low = normalize(text)
     if low in {"saat kaç", "saat kaç oldu", "şu an saat kaç"}:
         return [Command("say", f"Saat {_now():%H:%M}")]
