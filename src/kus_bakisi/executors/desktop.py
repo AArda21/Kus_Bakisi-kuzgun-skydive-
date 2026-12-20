@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import sys
-import threading
+from collections.abc import Callable
 from contextvars import ContextVar
 
 
@@ -11,12 +11,12 @@ class FailSafeAbort(Exception):
     """Fare köşeye gitti veya kullanıcı işlemi durdurdu."""
 
 
-cancel_flag: ContextVar[threading.Event | None] = ContextVar("cancel_flag", default=None)
+cancel_flag: ContextVar[Callable[[], bool] | None] = ContextVar("cancel_flag", default=None)
 
 
 def checkpoint():
     flag = cancel_flag.get()
-    if flag is not None and flag.is_set():
+    if flag is not None and flag():
         raise FailSafeAbort()
 
 

@@ -278,7 +278,9 @@ class NativeExecutor:
                     self.b.key_up(key)
             # İptal edilmiş bir to_thread çağrısı arka planda sürebilir.
             flag = threading.Event()
-            token = cancel_flag.set(flag)
+            task = asyncio.current_task()
+            # cancel() sırasında istek kaydedilir. finally çalışana kadar da tıklama yapma.
+            token = cancel_flag.set(lambda: flag.is_set() or bool(task and task.cancelling()))
             try:
                 return await asyncio.to_thread(self._run_sync, cmd)
             finally:
