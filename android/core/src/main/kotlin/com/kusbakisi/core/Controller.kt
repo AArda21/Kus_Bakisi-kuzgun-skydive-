@@ -37,18 +37,20 @@ class Controller(
     private val planner: Planner? = null,
     private val speak: (String) -> Unit = {},
     private val preferences: LocalPreferences? = null,
+    private val queue: TimerQueue? = null,
 ) {
     private val timers = mutableListOf<Job>()
     @Volatile private var generation = 0L
 
     companion object { const val MAX_TIMERS = 10; const val MAX_STEPS = 15 }
 
-    val pendingTimers: Int get() { timers.removeAll { !it.isActive }; return timers.size }
+    val pendingTimers: Int get() { timers.removeAll { !it.isActive }; return queue?.size ?: timers.size }
 
     fun stop() {
         generation++
         timers.forEach { it.cancel() }
         timers.clear()
+        queue?.cancelAll()
     }
 
     suspend fun handle(text: String) {
@@ -133,7 +135,7 @@ class Controller(
             "notify" -> { say(cmd.arg); speak(cmd.arg); platform.run(cmd); return true }
             "note_add" -> { say(if (notes.add(cmd.arg)) "Not eklendi." else "Not eklenemedi."); return true }
             "note_list" -> { say(notes.all().takeLast(10).joinToString(" | ").ifEmpty { "Kayıtlı not yok." }); return true }
-            "timers_cancel" -> { timers.forEach { it.cancel() }; timers.clear(); say("Zamanlayıcılar iptal edildi."); return true }
+            "timers_cancel" -> { queue?.cancelAll(); timers.forEach { it.cancel() }; timers.clear(); say("Zamanlayıcılar iptal edildi."); return true }
             "later" -> return schedule(cmd)
         }
         val r = platform.run(cmd)
@@ -144,10 +146,15 @@ class Controller(
 
     private fun schedule(cmd: Command): Boolean {
         timers.removeAll { !it.isActive }
-        if (timers.size >= MAX_TIMERS) { say("Zamanlayıcı sınırına ($MAX_TIMERS) ulaşıldı."); return false }
+        if (pendingTimers >= MAX_TIMERS) { say("Zamanlayıcı sınırına ($MAX_TIMERS) ulaşıldı."); return false }
         val secs = cmd.arg.substringBefore(" ").toLong()
         val rest = cmd.arg.substringAfter(" ")
         val inner = Command(rest.substringBefore(" "), rest.substringAfter(" ", ""))
+        if (queue != null) {
+            val ok = queue.schedule(secs, inner)
+            say(if (ok) human(secs) + " sonrası için planlandı." else "Zamanlayıcı kurulamadı.")
+            return ok
+        }
         timers += scope.launch {
             sleep(secs * 1000)
             if (Safety.check(inner).action != Action.ALLOW) return@launch
