@@ -5,6 +5,7 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Literal
 
+from .verify import expectation, met
 from .summary import GENERIC as GENERIC_MESSAGES, summarize
 from .trace import is_loop
 from .commands import Command, format_command, parse_line
@@ -614,11 +615,24 @@ class Pipeline:
             steps.append((Command("look"), StepResult(False, feedback)))
         return "failed"
 
+    async def _await_expectation(self, exp, tries: int = 5, gap: float = 0.4) -> bool | None:
+        """Ekranın beklenen duruma gelmesini kısa süre bekle. None: durum bilinmiyor (doğrulanamaz)."""
+        result = None
+        for i in range(tries):
+            result = met(exp, self.watcher.snapshot())
+            if result is not False:
+                return result
+            if i < tries - 1:
+                await self._sleep(gap)
+        return False
+
     async def _plan(self, text: str, confirm: Confirm, steps, notes) -> str:
         history: list[tuple[Command, str]] = []
         failure: str | None = None
         replanned = False
         verified = False
+        expect_fail = 0
+        expect_msg: str | None = None
         limit = rounds_for(text)
         for _ in range(limit):
             kw = {"history": history} if history else {}
@@ -647,6 +661,15 @@ class Pipeline:
                     if res.observation:
                         restart = "observe"
                         break
+                    exp = expectation(cmd) if not self._read_only else None
+                    if exp is not None and await self._await_expectation(exp) is False:
+                        expect_fail += 1
+                        if expect_fail >= 2:
+                            notes.append(f"Beklenen sonuç görülmedi ({exp.desc}); iki denemeden sonra durdum.")
+                            return "failed"
+                        expect_msg = f"Beklenen sonuç görülmedi: {exp.desc}. Ekranı yeniden değerlendir."
+                        restart = "expect"
+                        break
             except (AllProvidersFailed, ProviderError):
                 notes.append(NO_MODEL_MSG)
                 return "failed"
@@ -669,6 +692,9 @@ class Pipeline:
                 return "done" if not self._read_only and steps and received and verified else "ok"
             if restart == "observe":
                 failure = None
+                continue
+            if restart == "expect":
+                failure = expect_msg
                 continue
             if replanned:
                 failure = restart

@@ -1,5 +1,15 @@
 # REVIEW (kontrolcü yazar; en yeni hüküm en üstte)
 
+## 2026-12-21 (gece 4) — Hüküm: KABUL (BACKLOG B kısmen: aday puanlama + belirsizlikte tıklamama)
+
+Kanıt: `python3 -m pytest -q` -> **829 passed** (df102b1 + DONE güncellemesi, benim çalıştırdığım).
+- Belirsizlikte tıklamıyor: `test_executor_does_not_click_when_ambiguous` ok=False, "birden fazla" + "1)" gözlemi döndürüyor ve sahte backend'de HİÇ "click" çağrısı yok; `retryable=False`. Üç aynı "kaydet" -> ambiguous, aynı noktadaki kopya -> ambiguous sayılmıyor. Kabul ölçütündeki 3 "Kaydet" testi karşılandı.
+- Dışlama: devre dışı, ekran dışı ve parola aday puanı 0 (parametreli test). Gerçek backend `CurrentIsPassword` okuyor; okuma hata verirse aday sessizce atlanıyor (güvenli yön).
+- Güvenlik kapıları: safety.py ve pipeline.py 34d83d1'den beri DEĞİŞMEDİ; `is_risky_name` (safety.py:49,65), preflight ve "hedef değişti" kontrolü (pipeline 357/380/533) yerinde, ayrıca tek aday yolu eskisi gibi `_go` + doğrulamalı tıklama kullanıyor. Aday adı hâlâ click_name olarak kural denetiminden geçer.
+- Dürüstlük: DONE.md satırı Invoke/Toggle, sesli seçim ve Invoke zaman aşımının YAPILMADIĞINI ve Windows'ta denenmediğini açıkça yazıyor. İyi.
+- Dikkat (blokaj değil): (a) gerçek `WindowsBackend.resolve` yalnızca sahte backend ile test edildi, pywinauto yolu kanıtsız; (b) `Candidate.offscreen` gerçek backend'de doldurulmuyor (yalnızca `is_visible` süzgeci var), yani "ekran dışı dışlanır" iddiası gerçek yolda eksik kalıyor; (c) belirsizlikte seçim şimdilik planlayıcıya yük ("daha belirgin söyle"), kullanıcıya HUD'da sorulmuyor (B2).
+SKYDIVE SEVİYESİ: DUR YAZILMADI.
+
 ## 2026-12-21 (gece 3) — Hüküm: KABUL (BACKLOG A: iş sonu özeti; trace/kırpılma maddeleri hariç)
 
 Kanıt: `python3 -m pytest -q` -> **815 passed** (e6d4df5, benim çalıştırdığım).
