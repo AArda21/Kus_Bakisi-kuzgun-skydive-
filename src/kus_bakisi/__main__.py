@@ -14,6 +14,16 @@ from .router import is_stop_word
 from .strip import StatusStrip
 
 
+def make_ui(on_submit, on_stop, on_confirm):
+    """Şık panel; tkinter yoksa eski küçük şerit."""
+    try:
+        import tkinter  # noqa: F401
+        from .ui import Overlay
+        return Overlay(on_submit=on_submit, on_stop=on_stop, on_confirm=on_confirm)
+    except ImportError:
+        return StatusStrip()
+
+
 def partial_handler(app: KusBakisi, voice: VoiceConfirm, strip: StatusStrip):
     """Geçici metin yalnızca durdurabilir. Onay için kesinleşmiş metni bekle."""
     def on_partial(text: str) -> None:
@@ -28,16 +38,40 @@ def main() -> None:
     load_dotenv(Path(".env"))
     settings = load_settings()
     init_dpi()
-    strip = StatusStrip()
     voice = VoiceConfirm()
+    holder: dict = {}
+
+    def submit(text: str) -> None:
+        loop, app_ = holder.get("loop"), holder.get("app")
+        if loop is not None and app_ is not None:
+            def go() -> None:
+                if is_stop_word(text):
+                    app_.stop()
+                elif not voice.feed(text):
+                    t = asyncio.ensure_future(app_.handle_text(text, voice))
+                    t.add_done_callback(lambda f: f.cancelled() or f.exception() is None or strip.set("error", str(f.exception())))
+            loop.call_soon_threadsafe(go)
+
+    def stop_all() -> None:
+        if holder.get("app") is not None:
+            holder["app"].stop()
+
+    def confirm_click(ok: bool) -> None:
+        loop = holder.get("loop")
+        if loop is not None:
+            loop.call_soon_threadsafe(voice.feed, "evet" if ok else "hayır")
+
+    strip = make_ui(submit, stop_all, confirm_click)
 
     def on_event(state: str, text: str) -> None:
         strip.set(state, f"{text} (evet/hayır?)" if state == "confirm" else text)
 
     app = KusBakisi(settings, on_event=on_event)
+    holder["app"] = app
 
     async def run() -> None:
         try:
+            holder["loop"] = asyncio.get_running_loop()
             await app.start()
             tasks: set[asyncio.Task] = set()
 

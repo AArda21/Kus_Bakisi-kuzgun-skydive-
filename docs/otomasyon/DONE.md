@@ -1,0 +1,1 @@
+- 2026-12-21 00:50 [yapıcı] ui.py (Kuzgun çizgisi: lacivert+mercan, canlı kuş logosu, daktilo cevap, ONAYLA/REDDET, DUR, ✕ işi durdurup kapatır), __main__ bağlandı (yazı kutusu → handle_text, tkinter yoksa StatusStrip), Planner.verify sınıfa taşındı, tests/test_ui.py (+3, xvfb kanıtı docs/otomasyon/ekran/onay.png). pytest 747 geçti.
