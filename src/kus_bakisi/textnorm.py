@@ -16,3 +16,11 @@ def normalize(s: str) -> str:
     s = _APOS.sub(r"\1", s)
     s = _PUNCT.sub(" ", s)
     return " ".join(s.split())
+
+
+_FOLD = str.maketrans("ıöüğşç", "iougsc")
+
+
+def safety_text(text: str) -> str:
+    """Yalnızca yetki ve güvenlik eşleştirmesi için. Dikte gövdesine uygulanmaz."""
+    return normalize(text).translate(_FOLD)

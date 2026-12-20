@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 from .commands import Command
 from .shortcuts import PHRASES
-from .textnorm import normalize, tr_lower
+from .textnorm import normalize, safety_text, tr_lower
 
 SITES = {
     "google": "https://www.google.com",
@@ -49,13 +49,13 @@ _STOP = {"dur", "iptal", "bırak", "stop", "vazgeç", "durdur"}
 
 
 _READ_REQUEST = re.compile(
-    r"\b(?:özetle(?:r|yin|sene|yebilir)?|oku(?:r|yun|sana|yabilir)?|bul(?:ur|un|sana|abilir)?|özetini çıkar)\b"
+    r"\b(?:ozetle(?:r|yin|sene|yebilir)?|oku(?:r|yun|sana|yabilir)?|bul(?:ur|un|sana|abilir)?|ozetini cikar)\b"
 )
 
 
 def is_read_only(text: str) -> bool:
     """Bu karar yalnızca ilk kullanıcı cümlesinden verilir."""
-    return bool(_READ_REQUEST.search(normalize(text)))
+    return bool(_READ_REQUEST.search(safety_text(text)))
 
 
 def is_stop_word(text: str) -> bool:

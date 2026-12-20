@@ -9,7 +9,7 @@ from typing import Literal
 
 from .commands import Command
 from .shortcuts import TARGETS
-from .textnorm import normalize
+from .textnorm import safety_text
 
 
 @dataclass(frozen=True)
@@ -19,7 +19,6 @@ class Decision:
     target: object = field(default=None, repr=False)  # yalnızca yerel eşitlik denetimi için
 
 
-_FOLD = str.maketrans("ıöüğşç", "iougsc")
 _RISKY_STEMS = ("satin", "ode", "gonder", "sil", "ayar", "indir", "siparis", "kaldir", "cop", "donusum", "recycle", "send", "delete", "buy", "pay", "download", "purchase", "remove", "settings")
 _DOWNLOAD_EXT = (".exe", ".msi", ".zip", ".rar", ".7z", ".dmg", ".bat", ".apk")
 _DANGEROUS_KEYS = {"ctrl+shift+delete", "ctrl+shift+del", "alt+f4", "win+r", "win+x", "ctrl+alt+delete", "enter", "return", "ctrl+enter", "delete", "del", "shift+delete", "win+i"}
@@ -44,7 +43,7 @@ def _security_text(text: str) -> str:
 
 
 def _words(text: str) -> list[str]:
-    return normalize(_security_text(text)).translate(_FOLD).split()
+    return safety_text(_security_text(text)).split()
 
 
 def is_risky_name(name: str) -> bool:

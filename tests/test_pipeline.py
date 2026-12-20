@@ -584,3 +584,10 @@ async def test_read_only_cannot_be_cancelled_by_literal_elsewhere():
     p, _, d = mk(FakePlanner([[Command("answer", "Özet")]]))
     r = await p.handle_text("Şu sayfayı özetle ve yaz, yaz ‘oku’", yes)
     assert not d.ran and r.message == "Özet"
+
+
+@pytest.mark.parametrize("phrase", ["sayfayi ozetle", "su sayfanin ozetini cikar", "SAYFANIN OZETINI CIKAR"])
+async def test_ascii_read_request_cannot_become_a_write(phrase):
+    p, _, d = mk(FakePlanner([[Command("read")], [Command("type", "metin")]]))
+    result = await p.handle_text(phrase, yes)
+    assert result.status == "denied" and d.ran == [Command("read")]
