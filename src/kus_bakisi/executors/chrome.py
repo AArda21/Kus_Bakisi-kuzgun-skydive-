@@ -18,6 +18,27 @@ RESULT_SELECTOR = "#search a:has(h3)"
 BLANK_URLS = ("about:blank", "chrome://newtab/", "chrome://new-tab-page/")
 SCROLL_PX = 600
 MIN_AUTO_VERSION = 144
+READ_TEXT_CHARS = 3000
+READ_ITEMS = 40
+READ_JS = """() => {
+  const vis = e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+  const items = [];
+  for (const e of document.querySelectorAll('a,button,input,textarea,select,[role=button],[role=link]')) {
+    if (!vis(e)) continue;
+    const t = (e.innerText || e.value || e.placeholder || e.getAttribute('aria-label') || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
+    if (t) items.push(e.tagName.toLowerCase() + (e.type ? ':' + e.type : '') + ' | ' + t);
+    if (items.length >= 40) break;
+  }
+  return {title: document.title, url: location.href,
+          text: (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').slice(0, 3000), items};
+}"""
+
+
+def format_observation(data: dict) -> str:
+    items = "\n".join(f"- {i}" for i in (data.get("items") or [])[:READ_ITEMS])
+    return (f"Sayfa: {data.get('title', '')} | {data.get('url', '')}\n"
+            f"Metin: {str(data.get('text', ''))[:READ_TEXT_CHARS]}\nÖğeler:\n{items}")
 
 
 def chrome_version() -> int | None:
@@ -151,6 +172,9 @@ class ChromeExecutor:
             await page.goto(arg)
         elif v == "search":
             await (await self._page()).goto(f"https://www.google.com/search?q={quote(arg)}")
+        elif v == "read":
+            data = await (await self._page()).evaluate(READ_JS)
+            return StepResult(True, "", observation=format_observation(data if isinstance(data, dict) else {}))
         elif v == "click_nth":
             loc = (await self._page()).locator(RESULT_SELECTOR)
             n = int(arg)

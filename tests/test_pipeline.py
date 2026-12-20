@@ -17,9 +17,10 @@ class FakePlanner:
     def __init__(self, scripts=(), log=None, exc=None):
         self.scripts, self.calls, self.failures, self.log, self.exc = list(scripts), 0, [], log, exc
 
-    async def plan(self, text, state, failure=None):
+    async def plan(self, text, state, failure=None, history=None):
         self.calls += 1
         self.failures.append(failure)
+        self.histories = getattr(self, "histories", []) + [list(history or [])]
         if self.exc:
             raise self.exc
         script = self.scripts[min(self.calls - 1, len(self.scripts) - 1)]
@@ -41,7 +42,8 @@ class FakeDispatcher:
             self.log.append(f"run {cmd.verb}")
         if self.on_run:
             self.on_run()
-        return StepResult(cmd.verb not in self.fail, "hata" if cmd.verb in self.fail else "")
+        return StepResult(cmd.verb not in self.fail, "hata" if cmd.verb in self.fail else "",
+                          observation="SAYFA_METNI" if cmd.verb == "read" else "")
 
 
 async def yes(reason):
@@ -211,3 +213,27 @@ async def test_screenshot_failure_does_not_crash():
     p = Pipeline(route, planner, FakeDispatcher(fail={"click"}), FakeWatcher(), vision=vision, screenshot_fn=boom)
     r = await p.handle_text("zor bir iş yap lütfen", yes)
     assert vision.calls == 0 and "başarısız" in r.message.lower()
+
+
+async def test_observation_loop_replans_with_history():
+    planner = FakePlanner([[Command("open", "https://a.com"), Command("read"), Command("click", "ZZZ")],
+                           [Command("click", "Haberler"), Command("done")]])
+    p, _, disp = mk(planner)
+    r = await p.handle_text("sayfaya bak ve haberlere gir lütfen", yes)
+    assert planner.calls == 2 and [c.verb for c in disp.ran] == ["open", "read", "click"]
+    assert disp.ran[-1] == Command("click", "Haberler")
+    assert (Command("read"), "SAYFA_METNI") in planner.histories[1] and "Tamam" in r.message
+
+
+async def test_round_limit():
+    planner = FakePlanner([[Command("read")]])
+    p, _, disp = mk(planner)
+    r = await p.handle_text("sonsuz gözlem döngüsü lütfen", yes)
+    assert planner.calls == 8 and "sınır" in r.message.lower()
+
+
+async def test_step_limit():
+    planner = FakePlanner([[Command("scroll", "down")] * 25])
+    p, _, disp = mk(planner)
+    r = await p.handle_text("çok adımlı iş yap lütfen", yes)
+    assert len(disp.ran) == 20 and "sınır" in r.message.lower()

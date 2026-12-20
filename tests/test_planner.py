@@ -111,3 +111,22 @@ async def test_screen_state_withheld_from_training_providers(tmp_path, trains):
     assert "bir şey yap lütfen" in p.user and "click A" in p.user
     leaked = "banka.example" in p.user or "Gizli pencere" in p.user
     assert leaked is (not trains)
+
+
+@pytest.mark.parametrize("trains", [True, False])
+async def test_observation_withheld_from_training_providers(tmp_path, trains):
+    p = Rec(trains)
+    planner = Planner(ProviderChain([p]), PlanCache(tmp_path / "c.json"))
+    hist = [(Command("open", "https://a.com"), ""), (Command("read"), "GİZLİ SAYFA METNİ")]
+    [c async for c in planner.plan("devam et lütfen", ScreenState([], []), history=hist)]
+    assert "open https://a.com" in p.user
+    assert ("GİZLİ SAYFA METNİ" in p.user) is (not trains)
+
+
+async def test_plan_with_read_or_history_not_cached(tmp_path):
+    p, pl = mk(tmp_path, ["open https://a.com\nread\n"])
+    await plan(pl)
+    assert PlanCache(tmp_path / "c.json").get("karmaşık iş|") is None
+    p2, pl2 = mk(tmp_path, ["open https://b.com\n"])
+    [c async for c in pl2.plan("başka iş", ScreenState([], []), history=[(Command("read"), "x")])]
+    assert PlanCache(tmp_path / "c.json").get("başka iş|") is None

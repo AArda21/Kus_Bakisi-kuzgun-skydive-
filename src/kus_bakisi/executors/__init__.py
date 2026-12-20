@@ -11,13 +11,15 @@ from ..commands import Command
 class StepResult:
     ok: bool
     detail: str = ""
+    observation: str = ""   # planlayıcıya geri verilen gözlem (read, list_controls)
+    abort: bool = False      # acil durdurma (fare köşesi vb.)
 
 
 class Executor(Protocol):
     async def run(self, cmd: Command) -> StepResult: ...
 
 
-CHROME_VERBS = frozenset({"open", "search", "click", "click_nth", "type", "switch_tab", "close_tab", "scroll"})
+CHROME_VERBS = frozenset({"read", "open", "search", "click", "click_nth", "type", "switch_tab", "close_tab", "scroll"})
 WINDOWS_VERBS = frozenset({"launch", "key", "wait"})
 
 

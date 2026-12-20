@@ -56,6 +56,7 @@ class Page:
         self.gotos, self.text_map, self.sel_map = [], {}, {}
         self.keyboard, self.mouse, self.active_type, self.fail = Kb(), Mouse(), "text", None
         self.fronted = False
+        self.read_data = {}
 
     async def goto(self, url):
         if self.fail:
@@ -70,6 +71,8 @@ class Page:
         return Loc(self.sel_map.get(sel, []))
 
     async def evaluate(self, js):
+        if "querySelectorAll" in js:
+            return self.read_data
         return self.active_type
 
     async def title(self):
@@ -248,3 +251,17 @@ async def test_open_schemeless_gets_https():
     st["ctxs"][0].pages[0].url = "about:blank"
     await ex.run(Command("open", "github.com"))
     assert st["ctxs"][0].pages[0].gotos == ["https://github.com"]
+
+
+async def test_read_returns_observation():
+    ex, st = make()
+    await ex.connect()
+    st["ctxs"][0].pages[0].read_data = {"title": "Haber", "url": "https://h.com", "text": "Merhaba dünya " * 500,
+                                       "items": ["a | Giriş", "button | Ara"]}
+    r = await ex.run(Command("read"))
+    assert r.ok and "Haber" in r.observation and "button | Ara" in r.observation and len(r.observation) < 3600
+
+
+def test_format_observation_handles_missing_fields():
+    from kus_bakisi.executors.chrome import format_observation
+    assert "Sayfa" in format_observation({})

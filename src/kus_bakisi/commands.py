@@ -5,9 +5,9 @@ from dataclasses import dataclass
 
 VERBS = frozenset({
     "open", "search", "click", "click_nth", "type", "key", "launch",
-    "switch_tab", "close_tab", "scroll", "wait", "done",
+    "switch_tab", "close_tab", "scroll", "wait", "done", "read",
 })
-_NO_ARG = {"close_tab", "done"}
+_NO_ARG = {"close_tab", "done", "read"}
 MAX_WAIT = 5
 
 

@@ -14,6 +14,8 @@ from .textnorm import normalize
 
 Confirm = Callable[[str], Awaitable[bool]]
 NO_MODEL_MSG = "Model şu an yok, yalnızca basit komutlar çalışır"
+MAX_ROUNDS = 8
+MAX_STEPS = 20
 
 
 @dataclass
@@ -106,29 +108,50 @@ class Pipeline:
         return "ok"
 
     async def _plan(self, text: str, confirm: Confirm, steps, notes) -> str:
+        history: list[tuple[Command, str]] = []
         failure: str | None = None
-        for _ in range(2):  # ilk plan + en çok bir yeniden planlama
-            gen = self.planner.plan(text, self.watcher.snapshot(), failure)
-            failed: str | None = None
+        replanned = False
+        total = 0
+        for _ in range(MAX_ROUNDS):
+            kw = {"history": history} if history else {}
+            gen = self.planner.plan(text, self.watcher.snapshot(), failure, **kw)
+            restart: str | None = None
             try:
                 async for cmd in gen:
+                    total += 1
+                    if total > MAX_STEPS:
+                        notes.append(f"Adım sınırına ({MAX_STEPS}) ulaşıldı.")
+                        return "failed"
                     outcome = await self._step(cmd, confirm, steps, notes)
-                    if outcome in ("stopped", "declined"):
+                    if outcome in ("stopped", "declined", "done"):
                         return outcome
-                    if outcome == "done":
-                        return "done"
+                    res = steps[-1][1]
                     if outcome == "failed":
-                        failed = f"{format_command(cmd)}: {steps[-1][1].detail}"
+                        restart = f"{format_command(cmd)}: {res.detail}"
                         notes.pop()
+                        break
+                    history.append((cmd, res.observation))
+                    if res.observation:
+                        restart = "observe"
                         break
             except (AllProvidersFailed, ProviderError):
                 notes.append(NO_MODEL_MSG)
                 return "failed"
             finally:
                 await gen.aclose()
-            if failed is None:
+            if restart is None:
                 return "ok"
-            failure = failed
+            if restart == "observe":
+                failure = None
+                continue
+            if replanned:
+                failure = restart
+                break
+            replanned = True
+            failure = restart
+        else:
+            notes.append(f"Tur sınırına ({MAX_ROUNDS}) ulaşıldı.")
+            return "failed"
         if self.vision is not None and getattr(self.vision, "enabled", False) and self.screenshot_fn:
             try:
                 cmds = await self.vision.suggest(text, await self.screenshot_fn())
