@@ -17,6 +17,17 @@ NO_MODEL_MSG = "Model şu an yok, yalnızca basit komutlar çalışır"
 MAX_ROUNDS = 8
 MAX_STEPS = 20
 MAX_LOOK_STEPS = 8
+MAX_RETRIES = 2
+# Bunları yinelemek yinelenen gönderime veya veri değişikliğine yol açabilir.
+NO_REPLAY = {"type", "type_native", "key", "drag", "spotify", "close_tab", "launch"}
+_ACTIONS = {"click": "tıklama", "click_name": "düğmeye basma", "click_at": "tıklama",
+            "scroll": "sayfayı kaydırma", "wheel": "kaydırma", "key": "tuş gönderme",
+            "type_native": "yazma", "type": "yazma", "open": "sayfayı açma",
+            "search": "arama", "spotify": "Spotify işlemi", "look": "ekranı okuma"}
+
+
+def action_name(cmd: Command) -> str:
+    return _ACTIONS.get(cmd.verb, "işlem")
 
 
 @dataclass
@@ -82,6 +93,9 @@ class Pipeline:
     async def _step(self, cmd: Command, confirm: Confirm, steps, notes) -> str:
         if self._stop.is_set():
             return "stopped"
+        if len(steps) >= MAX_STEPS and cmd.verb != "done":
+            notes.append(f"Adım sınırına ({MAX_STEPS}) ulaşıldı.")
+            return "limit"
         d = check(cmd)
         pre = getattr(self.dispatcher, "preflight", None)
         if d.action == "allow" and pre is not None:
@@ -114,7 +128,10 @@ class Pipeline:
             except asyncio.TimeoutError:
                 res = StepResult(True)
         else:
-            res = await self.dispatcher.run(cmd)
+            try:
+                res = await self.dispatcher.run(cmd)
+            except Exception:
+                res = StepResult(False, "işlem sonucu alınamadı")
         steps.append((cmd, res))
         if res.abort:
             notes.append("Acil durdurma.")
@@ -122,63 +139,92 @@ class Pipeline:
         if self._stop.is_set():
             return "stopped"
         if not res.ok:
-            notes.append(f"Adım başarısız: {format_command(cmd)} ({res.detail}).")
+            if d.action == "confirm" or cmd.verb in NO_REPLAY:
+                notes.append(f"{action_name(cmd).capitalize()} sonucu belirsiz. Otomatik tekrar yapılmadı.")
+                return "uncertain"
+            notes.append(f"Adım başarısız: {action_name(cmd)}.")
             return "failed"
         return "ok"
 
-    async def _look(self, confirm: Confirm, steps, notes) -> str:
-        """Ekrana bak: her turda güncel ekran görüntüsü + öğe listesi → görüntü modeli → yalnızca İLK komut çalışır,
-        sonra yeniden gözlenir (en çok 8 tur). `done` bitirir; boş yanıt başarı sayılmaz."""
-        v = self.vision
-        if v is None or not getattr(v, "enabled", False) or not self.screenshot_fn:
-            notes.append("Ekran görme kapalı: KUS_VISION=1 ve Groq/NVIDIA anahtarı gerekir.")
-            steps.append((Command("look"), StepResult(False, "ekran görme kapalı, KUS_VISION=1 gerekir")))
+    async def _look(self, confirm: Confirm, steps, notes, failures: int = 0) -> str:
+        """Yeni gözlem başına tek eylem. Hatalar tur ve adım bütçesini sıfırlamaz."""
+        if not getattr(self.vision, "enabled", False) or not self.screenshot_fn:
+            notes.append("Ekran görme kapalı: KUS_VISION=1 ve uygun sağlayıcı gerekir.")
+            steps.append((Command("look"), StepResult(False, "ekran görme kapalı")))
             return "failed"
+        feedback = ""
+        tried = "ekranı okuma"
+        view = ""
         for _ in range(MAX_LOOK_STEPS):
             if self._stop.is_set():
                 return "stopped"
+            if len(steps) >= MAX_STEPS:
+                notes.append(f"Adım sınırına ({MAX_STEPS}) ulaşıldı.")
+                return "limit"
             try:
                 png = await self.screenshot_fn()
-            except Exception:  # noqa: BLE001
-                notes.append("Ekran görüntüsü alınamadı.")
-                steps.append((Command("look"), StepResult(False, "ekran görüntüsü alınamadı")))
-                return "failed"
-            extra = ""
-            try:
-                extra = (await self.dispatcher.run(Command("list_controls"))).observation
-            except Exception:  # noqa: BLE001
-                pass
-            cmds = [c for c in await v.suggest(getattr(self, "_task", ""), png, extra=extra) if c.verb != "look"]
-            if not cmds:
-                notes.append("Ekrandan yapılacak bir adım çıkaramadım.")
-                steps.append((Command("look"), StepResult(False, "model adım önermedi")))
-                return "failed"
-            if cmds[0].verb == "done":
+            except Exception:
+                png = None
+            if self._stop.is_set():
+                return "stopped"
+            cmds = []
+            if png:
+                try:
+                    controls = await self.dispatcher.run(Command("list_controls"))
+                    if controls.abort:
+                        return "stopped"
+                    view = controls.observation[:3000]
+                except Exception:
+                    view = ""
+                if self._stop.is_set():
+                    return "stopped"
+                extra = "\n".join(filter(None, [view, feedback]))
+                try:
+                    cmds = await self.vision.suggest(self._task, png, **({"extra": extra} if extra else {}))
+                except Exception:
+                    cmds = []
+            if self._stop.is_set():
+                return "stopped"
+            cmd = next((c for c in cmds if c.verb != "look"), None)
+            if cmd is None:
+                feedback = "Model adım önermedi" if png else "Görüntü alınamadı"
+            elif cmd.verb == "done":
                 steps.append((Command("look"), StepResult(True)))
-                return "ok"
-            outcome = await self._step(cmds[0], confirm, steps, notes)
-            if outcome != "ok":
-                return outcome
-        notes.append(f"Ekran turu sınırına ({MAX_LOOK_STEPS}) ulaşıldı.")
+                return "done"
+            else:
+                tried = action_name(cmd)
+                outcome = await self._step(cmd, confirm, steps, notes)
+                if outcome == "ok":
+                    feedback = f"Son adım: {cmd.verb} tamamlandı. Sonucu kontrol et."
+                    failures = 0
+                    continue
+                if outcome != "failed":
+                    return outcome
+                notes.pop()
+                feedback = f"Son adım: {cmd.verb} başarısız. Hedefi yeniden değerlendir."
+            failures += 1
+            if failures > MAX_RETRIES:
+                break
+        else:
+            notes.append(f"Ekran turu sınırına ({MAX_LOOK_STEPS}) ulaşıldı.")
+        seen = " ".join(view.split())[:100] or "öğe okunamadı"
+        notes.append(f"Yapamadım. Denediğim: {tried}. Gördüğüm: {seen}.")
+        if len(steps) < MAX_STEPS:
+            steps.append((Command("look"), StepResult(False, feedback)))
         return "failed"
 
     async def _plan(self, text: str, confirm: Confirm, steps, notes) -> str:
         history: list[tuple[Command, str]] = []
         failure: str | None = None
         replanned = False
-        total = 0
         for _ in range(MAX_ROUNDS):
             kw = {"history": history} if history else {}
             gen = self.planner.plan(text, self.watcher.snapshot(), failure, **kw)
             restart: str | None = None
             try:
                 async for cmd in gen:
-                    total += 1
-                    if total > MAX_STEPS:
-                        notes.append(f"Adım sınırına ({MAX_STEPS}) ulaşıldı.")
-                        return "failed"
                     outcome = await self._step(cmd, confirm, steps, notes)
-                    if outcome in ("stopped", "declined", "done", "denied"):
+                    if outcome not in ("ok", "failed"):
                         return outcome
                     res = steps[-1][1]
                     if outcome == "failed" and cmd.verb == "look":
@@ -209,16 +255,10 @@ class Pipeline:
         else:
             notes.append(f"Tur sınırına ({MAX_ROUNDS}) ulaşıldı.")
             return "failed"
-        if self.vision is not None and getattr(self.vision, "enabled", False) and self.screenshot_fn:
-            try:
-                cmds = await self.vision.suggest(text, await self.screenshot_fn())
-            except Exception:  # noqa: BLE001 - ekran görüntüsü alınamazsa yedek atlanır
-                cmds = []
-            if cmds:
-                for c in cmds:
-                    outcome = await self._step(c, confirm, steps, notes)
-                    if outcome != "ok":
-                        return "done" if outcome == "done" else outcome
-                return "ok"
-        notes.append(f"Adım başarısız: {failure}.")
+        if getattr(self.vision, "enabled", False) and self.screenshot_fn:
+            # İlk plan ve yeniden planlama zaten denendi. Aynı hataya tek hak kaldı.
+            outcome = await self._look(confirm, steps, notes, failures=MAX_RETRIES)
+            if outcome != "failed":
+                return outcome
+        notes.append("Adım başarısız.")
         return "failed"

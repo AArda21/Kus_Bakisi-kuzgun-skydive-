@@ -178,9 +178,9 @@ class FakeVision:
     def __init__(self, enabled=True, cmds=()):
         self.enabled, self.cmds, self.calls = enabled, list(cmds), 0
 
-    async def suggest(self, task, png):
+    async def suggest(self, task, png, extra=""):
         self.calls += 1
-        return self.cmds
+        return self.cmds if self.calls == 1 else [Command("done")]
 
 
 async def _png():
@@ -193,7 +193,7 @@ async def test_vision_fallback_after_two_failed_plans():
     vision = FakeVision(cmds=[Command("open", "https://ok.com")])
     p = Pipeline(route, planner, disp, FakeWatcher(), vision=vision, screenshot_fn=_png)
     r = await p.handle_text("zor bir iş yap lütfen", yes)
-    assert vision.calls == 1 and disp.ran[-1] == Command("open", "https://ok.com") and "Tamam" in r.message
+    assert vision.calls == 2 and Command("open", "https://ok.com") in disp.ran and "Tamam" in r.message
 
 
 async def test_vision_not_used_when_disabled_or_absent():
@@ -332,3 +332,74 @@ async def test_preflight_rechecked_after_confirmation():
     p = Pipeline(lambda t: [Command("type_native", "x")], None, d, FakeWatcher())
     r = await p.handle_text("bir şey yap bakalım", yes)
     assert d.ran == [] and "parola" in r.message
+
+
+async def test_look_recovers_with_new_observation_and_feedback():
+    p, v = look_pipe([[Command("click_name", "Aç")], [Command("scroll", "down")], [Command("done")]],
+                     FakeDispatcher(fail={"click_name"}))
+    report = await p.handle_text("şu düğmeye bas", yes)
+    assert report.message == "Tamam" and v.calls == 3
+    assert "click_name" in v.extra[1] and "başarısız" in v.extra[1]
+    assert "scroll" in v.extra[2]
+
+
+async def test_look_at_most_two_retries_and_reports_last_view():
+    class Screen(FakeDispatcher):
+        async def run(self, cmd):
+            if cmd.verb == "list_controls":
+                return StepResult(True, observation="Button | Dosya")
+            return await super().run(cmd)
+
+    p, v = look_pipe([[Command("scroll", "down")]], Screen(fail={"scroll"}))
+    r = await p.handle_text("şu düğmeye bas", yes)
+    assert v.calls == len(p.dispatcher.ran) == 3
+    assert "Yapamadım" in r.message and "kaydır" in r.message and "Dosya" in r.message
+
+
+async def test_look_capture_and_empty_answer_share_retry_budget():
+    p, v = look_pipe([[], [Command("done")]])
+    calls = 0
+
+    async def capture():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise OSError()
+        return b"png"
+
+    p.screenshot_fn = capture
+    r = await p.handle_text("ekrana bak", yes)
+    assert r.message == "Tamam" and calls == 3
+
+
+@pytest.mark.parametrize("cmd", [Command("click", "Gönder"), Command("click", "Öde"),
+                                  Command("spotify", "merge"), Command("key", "enter")])
+async def test_uncertain_action_is_never_replanned_or_replayed(cmd):
+    planner = FakePlanner([[cmd]])
+    p, v = look_pipe([[cmd]], FakeDispatcher(fail={cmd.verb}), planner)
+    r = await p.handle_text("şu işlemi tamamla", yes)
+    assert planner.calls == 1 and not v.calls and p.dispatcher.ran == [cmd]
+    assert "tekrar" in r.message
+
+
+async def test_look_does_not_retry_dynamically_confirmed_click():
+    class Risk(FakeDispatcher):
+        async def preflight(self, cmd):
+            return Decision("confirm", "Öde") if cmd.verb == "click_at" else Decision("allow")
+
+    p, v = look_pipe([[Command("click_at", "3 4")]], Risk(fail={"click_at"}))
+    r = await p.handle_text("ekrana bak", yes)
+    assert v.calls == 1 and "tekrar" in r.message
+
+
+async def test_look_cannot_exceed_global_action_limit():
+    planner = FakePlanner([[Command("scroll", "down")] * 19 + [Command("look")]])
+    p, _ = look_pipe([[Command("scroll", "down")]], planner=planner)
+    r = await p.handle_text("işi tamamla", yes)
+    assert len(r.steps) == 20 and "sınır" in r.message
+
+
+async def test_simple_commands_also_obey_action_limit():
+    p, _, d = mk()
+    r = await p.handle_text(", ".join(["tıkla"] * 21), yes)
+    assert len(d.ran) == 20 and "sınır" in r.message

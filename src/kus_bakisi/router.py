@@ -60,6 +60,8 @@ def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | No
         return None
     if norm in {"sekmeyi kapat", "sekme kapat", "sekmeyi kapa", "bu sekmeyi kapat"}:
         return Command("close_tab"), last_site
+    if norm in {"şu düğmeye bas", "şu düğmeye tıkla", "şu butona bas"}:
+        return Command("look"), last_site
     if norm in {"tıkla", "buraya tıkla", "tıklasana"}:
         return Command("click_at", "here"), last_site
     if norm in {"çift tıkla", "çift tıklasana", "iki kere tıkla"}:

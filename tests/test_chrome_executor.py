@@ -265,3 +265,17 @@ async def test_read_returns_observation():
 def test_format_observation_handles_missing_fields():
     from kus_bakisi.executors.chrome import format_observation
     assert "Sayfa" in format_observation({})
+
+
+async def test_disconnect_during_submit_must_not_repeat_click():
+    ex, st = make()
+    await ex.connect()
+    button = El()
+
+    async def disconnected():
+        raise TargetClosedError("closed")
+
+    button.click = disconnected
+    st["ctxs"][0].pages[0].text_map["Gönder"] = [button]
+    assert not (await ex.run(Command("click", "Gönder"))).ok
+    assert len(st["attach"]) == 1

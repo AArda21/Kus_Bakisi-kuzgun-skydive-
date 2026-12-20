@@ -153,7 +153,7 @@ class ChromeExecutor:
                 await self.connect()
             return await self._dispatch(cmd)
         except Exception as e:
-            if not _is_dead(e):
+            if cmd.verb not in {"read", "search", "scroll"} or not _is_dead(e):
                 return StepResult(False, str(e)[:200])
         try:
             await self.connect()
