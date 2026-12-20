@@ -77,7 +77,10 @@ class ProviderChain:
                      image_png: bytes | None = None) -> AsyncIterator[str]:
         """safe_user: eğitimde kullanan sağlayıcılara gidecek, ekran durumu içermeyen metin."""
         last: Exception | None = None
-        for p in self.providers:
+        providers = self.providers if image_png is None else [p for p in self.providers if not p.trains_on_data]
+        if not providers:
+            raise AllProvidersFailed("görüntü için eğitimde kullanmayan sağlayıcı yok")
+        for p in providers:
             started = False
             try:
                 u = safe_user if (p.trains_on_data and safe_user is not None) else user

@@ -95,3 +95,25 @@ async def test_chain_uses_safe_user_for_training_providers():
     seen.clear()
     [c async for c in ProviderChain([Rec("p", True)]).stream("s", "FULL")]
     assert seen["p"] == "FULL"  # safe_user verilmediyse eski davranış
+
+
+class _P:
+    def __init__(self, name, trains, out="ok"):
+        self.name, self.trains_on_data, self.out, self.called = name, trains, out, 0
+
+    async def stream(self, system, user, image_png=None):
+        self.called += 1
+        yield self.out
+
+
+async def test_image_never_reaches_training_provider():
+    a, b = _P("a", True), _P("b", False)
+    chunks = [c async for c in ProviderChain([a, b]).stream("s", "u", image_png=b"png")]
+    assert chunks == ["ok"] and a.called == 0 and b.called == 1
+
+
+async def test_image_with_only_training_providers_fails():
+    a = _P("a", True)
+    with pytest.raises(AllProvidersFailed):
+        [c async for c in ProviderChain([a]).stream("s", "u", image_png=b"png")]
+    assert a.called == 0

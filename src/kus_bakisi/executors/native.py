@@ -146,6 +146,13 @@ class NativeExecutor:
                     return Decision("deny", "parola alanına yazılmaz")
                 if el.control_type.strip().lower() not in TEXT_CONTROL_TYPES:
                     return Decision("confirm", "yazılacak alan türü belirsiz (parola kutusu olabilir)")
+            elif v == "drag":
+                parts = cmd.arg.split()
+                if len(parts) == 4:
+                    for pt in (self._point(" ".join(parts[:2])), self._point(" ".join(parts[2:]))):
+                        el = await asyncio.to_thread(self.b.element_at, *pt) if pt else None
+                        if el is not None and is_risky_name(el.name):
+                            return Decision("confirm", f"'{el.name}' üzerine/üzerinden sürükleme geri alınamayabilir")
             elif v in ("click_at", "double_click_at", "right_click_at", "click_name"):
                 if v == "click_name":
                     pt = await asyncio.to_thread(self.b.find_control, cmd.arg)

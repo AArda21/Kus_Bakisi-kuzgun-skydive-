@@ -255,3 +255,12 @@ def test_safety_drag_wheel():
     assert check(Command("drag", "1 2 3")).action == "deny"
     assert check(Command("wheel", "down 3")).action == "allow"
     assert check(Command("wheel", "x")).action == "deny"
+
+
+async def test_drag_preflight_checks_start_and_drop_target():
+    ex, b = mk()
+    assert (await ex.preflight(Command("drag", "10 10 200 200"))).action == "allow"
+    b.under = ElementInfo("Geri Dönüşüm Kutusu")
+    assert (await ex.preflight(Command("drag", "10 10 200 200"))).action == "confirm"
+    b.under = ElementInfo("Çöp Kutusu")
+    assert (await ex.preflight(Command("drag", "10 10 200 200"))).action == "confirm"

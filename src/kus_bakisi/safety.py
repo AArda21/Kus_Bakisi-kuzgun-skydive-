@@ -15,7 +15,7 @@ class Decision:
     reason: str = ""
 
 
-_RISKY_STEMS = ("satın", "öde", "gönder", "sil", "ayar", "indir", "sipariş", "kaldır")
+_RISKY_STEMS = ("satın", "öde", "gönder", "sil", "ayar", "indir", "sipariş", "kaldır", "çöp", "dönüşüm", "recycle")
 _DOWNLOAD_EXT = (".exe", ".msi", ".zip", ".rar", ".7z", ".dmg", ".bat", ".apk")
 _DANGEROUS_KEYS = {"ctrl+shift+delete", "ctrl+shift+del", "alt+f4", "win+r", "win+x", "ctrl+alt+delete"}
 _DENIED_APPS = {"cmd", "powershell", "pwsh", "regedit", "wt", "terminal", "conhost"}

@@ -22,4 +22,4 @@ Task 12: complete (tests: pytest → 210 passed; READ_JS unverified in real Chro
 Task 13: complete (pytest → 228 passed; Spotify Dev Mode 403 riski gerçek hesapta doğrulanmadı; Ruling: onay metni genel (N/M sayıları onaydan önce bilinmiyor))
 Task 14: complete (pytest → 262 passed; WindowsBackend/UIA/SendInput yalnızca Windows'ta elle doğrulanacak)
 Final2: self-review yok; kontrol agenti inceliyor
-Task 15 (look: ekran gözlem döngüsü, en çok 8 adım): complete, pytest 270 passed; gerçek görüntü modeli ve Windows ekran görüntüsü denenmedi
+Astra incelemesi uygulandı: look tur-başı gözlem, deny→dur (model kaynaklı), onay sonrası preflight, drag denetimi, görüntü zincirde filtre, safe_user argümansız. pytest 280 passed.

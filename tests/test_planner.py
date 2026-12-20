@@ -108,7 +108,7 @@ async def test_screen_state_withheld_from_training_providers(tmp_path, trains):
     planner = Planner(ProviderChain([p]), PlanCache(tmp_path / "c.json"))
     st = ScreenState([TabInfo("Banka Girişi", "https://banka.example/hesap", True)], ["Gizli pencere"])
     [c async for c in planner.plan("bir şey yap lütfen", st, failure="click A")]
-    assert "bir şey yap lütfen" in p.user and "click A" in p.user
+    assert "bir şey yap lütfen" in p.user and "click" in p.user and ("click A" in p.user) is (not trains)
     leaked = "banka.example" in p.user or "Gizli pencere" in p.user
     assert leaked is (not trains)
 
@@ -119,7 +119,7 @@ async def test_observation_withheld_from_training_providers(tmp_path, trains):
     planner = Planner(ProviderChain([p]), PlanCache(tmp_path / "c.json"))
     hist = [(Command("open", "https://a.com"), ""), (Command("read"), "GİZLİ SAYFA METNİ")]
     [c async for c in planner.plan("devam et lütfen", ScreenState([], []), history=hist)]
-    assert "open https://a.com" in p.user
+    assert "open" in p.user and ("https://a.com" in p.user) is (not trains)
     assert ("GİZLİ SAYFA METNİ" in p.user) is (not trains)
 
 
@@ -144,3 +144,12 @@ async def test_hidden_note_not_sent_to_full_providers(tmp_path):
     planner = Planner(ProviderChain([p]), PlanCache(tmp_path / "c.json"))
     [c async for c in planner.plan("devam et lütfen", ScreenState([], []), history=[(Command("read"), "GÖRÜNÜR")])]
     assert "GÖRÜNÜR" in p.user and "gizlilik nedeniyle" not in p.user
+
+
+async def test_failure_detail_not_sent_to_training_provider(tmp_path):
+    for trains in (True, False):
+        p = Rec(trains)
+        planner = Planner(ProviderChain([p]), PlanCache(tmp_path / f"c{trains}.json"))
+        [c async for c in planner.plan("devam et lütfen", ScreenState([], []), failure="click Gizli Düğme: sayfa metni")]
+        assert ("Gizli Düğme" in p.user) is (not trains) and ("sayfa metni" in p.user) is (not trains)
+        assert "click" in p.user

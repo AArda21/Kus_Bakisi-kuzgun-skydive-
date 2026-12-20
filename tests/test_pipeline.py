@@ -5,6 +5,7 @@ from kus_bakisi.executors import StepResult
 from kus_bakisi.pipeline import Pipeline
 from kus_bakisi.providers import AllProvidersFailed
 from kus_bakisi.router import route
+from kus_bakisi.safety import Decision
 from kus_bakisi.state import ScreenState
 
 
@@ -99,11 +100,11 @@ async def test_risky_click_confirmed_runs():
     assert disp.ran == [Command("click", "Satın al")]
 
 
-async def test_deny_skips_step_and_continues():
+async def test_deny_from_planner_stops_plan():
     planner = FakePlanner([[Command("type", "parola 123"), Command("open", "https://a.com")]])
     p, _, disp = mk(planner)
     r = await p.handle_text("bir şeyler yap lütfen", yes)
-    assert disp.ran == [Command("open", "https://a.com")] and "parola" in r.message
+    assert disp.ran == [] and "parola" in r.message
 
 
 async def test_stop_between_steps():
@@ -242,23 +243,35 @@ async def test_step_limit():
 class LookVision:
     enabled = True
 
-    def __init__(self, cmds):
-        self.cmds, self.extra, self.calls = cmds, [], 0
+    def __init__(self, script):
+        self.script, self.extra, self.calls = list(script), [], 0
 
     async def suggest(self, task, png, extra=""):
         self.calls += 1
         self.extra.append(extra)
-        return list(self.cmds)
+        return list(self.script[min(self.calls - 1, len(self.script) - 1)])
 
 
-async def test_look_runs_vision_suggestions():
-    vision = LookVision([Command("click_at", "5 5"), Command("key", "enter")])
-    planner = FakePlanner([[Command("look")]])
-    p = Pipeline(route, planner, FakeDispatcher(), FakeWatcher(), vision=vision, screenshot_fn=_png)
+def look_pipe(script, disp=None, planner=None):
+    vision = LookVision(script)
+    p = Pipeline(route, planner or FakePlanner([[Command("look")]]), disp or FakeDispatcher(), FakeWatcher(),
+                 vision=vision, screenshot_fn=_png)
+    return p, vision
+
+
+async def test_look_observes_again_after_every_action():
+    p, vision = look_pipe([[Command("click_at", "5 5"), Command("key", "enter")], [Command("key", "tab")], [Command("done")]])
     r = await p.handle_text("ekrana bakıp işi yap lütfen", yes)
-    assert vision.calls == 1 and "Tamam" in r.message
-    assert [c.verb for c in p.dispatcher.ran] == ["list_controls", "click_at", "key"]
-    assert "SAYFA" not in vision.extra[0]
+    assert vision.calls == 3 and "Tamam" in r.message
+    # yalnızca her turun İLK komutu çalışır; her turdan önce güncel öğe listesi alınır
+    assert [c.verb for c in p.dispatcher.ran] == ["list_controls", "click_at", "list_controls", "key", "list_controls"]
+
+
+async def test_look_empty_answer_is_failure_not_success():
+    p, vision = look_pipe([[]])
+    r = await p.handle_text("ekrana bakıp işi yap lütfen", yes)
+    assert "Tamam" not in r.message
+    assert all(c.verb != "click_at" for c in p.dispatcher.ran)
 
 
 async def test_look_without_vision_fails_with_hint():
@@ -268,24 +281,54 @@ async def test_look_without_vision_fails_with_hint():
     assert "KUS_VISION" in r.message
 
 
-async def test_look_drops_nested_look_and_applies_safety():
-    vision = LookVision([Command("look"), Command("type_native", "4111 1111 1111 1111"), Command("key", "enter")])
-    planner = FakePlanner([[Command("look")]])
-    p = Pipeline(route, planner, FakeDispatcher(), FakeWatcher(), vision=vision, screenshot_fn=_png)
-    r = await p.handle_text("ekrana bakıp işi yap lütfen", yes)
-    ran = [c.verb for c in p.dispatcher.ran]
-    assert "type_native" not in ran and ran.count("look") == 0 and "key" in ran and vision.calls == 1
-
-
-async def test_look_nested_limit_and_stop():
-    vision = LookVision([Command("scroll", "down")] * 30)
-    planner = FakePlanner([[Command("look")]])
-    p = Pipeline(route, planner, FakeDispatcher(), FakeWatcher(), vision=vision, screenshot_fn=_png)
+async def test_look_drops_nested_look():
+    p, vision = look_pipe([[Command("look"), Command("key", "enter")], [Command("done")]])
     await p.handle_text("ekrana bakıp işi yap lütfen", yes)
-    assert len([c for c in p.dispatcher.ran if c.verb == "scroll"]) == 8
-    vision2 = LookVision([Command("scroll", "down")] * 5)
+    assert [c.verb for c in p.dispatcher.ran].count("look") == 0 and Command("key", "enter") in p.dispatcher.ran
+
+
+async def test_look_round_limit():
+    p, vision = look_pipe([[Command("scroll", "down")]])
+    await p.handle_text("ekrana bakıp işi yap lütfen", yes)
+    assert len([c for c in p.dispatcher.ran if c.verb == "scroll"]) == 8 and vision.calls == 8
+
+
+async def test_look_stop():
     disp = FakeDispatcher()
-    p2 = Pipeline(route, FakePlanner([[Command("look")]]), disp, FakeWatcher(), vision=vision2, screenshot_fn=_png)
-    disp.on_run = p2.stop
-    r = await p2.handle_text("ekrana bakıp işi yap lütfen", yes)
+    p, vision = look_pipe([[Command("scroll", "down")]], disp=disp)
+    disp.on_run = p.stop
+    r = await p.handle_text("ekrana bakıp işi yap lütfen", yes)
     assert r.stopped and len(disp.ran) <= 2
+
+
+async def test_deny_from_model_stops_rest_of_plan():
+    disp = FakeDispatcher()
+    planner = FakePlanner([[Command("type_native", "4111 1111 1111 1111"), Command("key", "enter")]])
+    p = Pipeline(route, planner, disp, FakeWatcher())
+    r = await p.handle_text("ekrana bakıp işi yap lütfen", yes)
+    assert disp.ran == [] and "Atlandı" in r.message
+
+
+async def test_deny_from_vision_stops_look():
+    p, vision = look_pipe([[Command("type_native", "4111 1111 1111 1111")], [Command("key", "enter")]])
+    await p.handle_text("ekrana bakıp işi yap lütfen", yes)
+    assert Command("key", "enter") not in p.dispatcher.ran and vision.calls == 1
+
+
+class SeqPre:
+    def __init__(self, decisions):
+        self.decisions, self.ran = list(decisions), []
+
+    async def preflight(self, cmd):
+        return self.decisions.pop(0) if self.decisions else Decision("allow")
+
+    async def run(self, cmd):
+        self.ran.append(cmd)
+        return StepResult(True)
+
+
+async def test_preflight_rechecked_after_confirmation():
+    d = SeqPre([Decision("confirm", "alan belirsiz"), Decision("deny", "parola alanı")])
+    p = Pipeline(lambda t: [Command("type_native", "x")], None, d, FakeWatcher())
+    r = await p.handle_text("bir şey yap bakalım", yes)
+    assert d.ran == [] and "parola" in r.message

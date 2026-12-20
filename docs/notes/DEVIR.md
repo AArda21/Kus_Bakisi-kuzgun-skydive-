@@ -17,9 +17,15 @@ Okuma sırası: README.md → docs/superpowers/plans/2026-12-20-kus-bakisi.md �
 Chrome 144+ otomatik bağlantı (DevToolsActivePort), READ_JS, UIA (`IUIA().iuia` çağrıları), SendInput ile Türkçe karakter, fare köşesi acil durdurma, mikrofon + sherpa-onnx STT (model repo adı `atasoglu/seda-v0.2` varsayım), Spotify girişi ve geliştirici modunda playlist oluşturma (403 riski), model adları (Groq/Cerebras/NVIDIA/Gemini; .env ile değiştirilebilir), "kuş bakışı" uyandırma sözcüğü (F9 bas-konuş birincil).
 
 ## Bilinen sapmalar
-- Reddedilen (deny) adımdan sonra planın kalanı devam eder.
+- Reddedilen (deny) adım modelden (planlayıcı/ekran) geliyorsa planın kalanı DURUR; kullanıcının kendi cümlesinden (router) geliyorsa atlanıp devam eder.
 - Spotify onay metni genel (adet onaydan önce bilinmiyor).
 - "yaz ..." cümlesinde virgül/"sonra" metni böler.
 
 ## Sıradaki iş
 Ekran görüntüsü + UIA öğe listesiyle gözlem→karar→eylem döngüsü (bkz. ASTRA_PROMPT.md).
+
+## Windows'ta ilk deneme sırası (Astra önerisi, kabul)
+1. Boş Not Defteri'nde "Dur" ve fare köşesi acil durdurmayı ayrı ayrı dene; bekleme ve sesli onay sırasında da.
+2. Sahte verilerle Chrome parola alanı ve UIA odak değişimini dene (onay istemeli, yazmamalı).
+3. Süre ölçümü: aynı komutu metinle ve F9 ile ver; STT / Chrome gecikmesini ayır.
+4. Bunlar geçmeden gerçek hesapta işlem deneme.
