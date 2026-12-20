@@ -278,4 +278,24 @@ class PlannerTest {
         assertNull(Usage.clean("a".repeat(41)))
         assertNull(Usage.clean(""))
     }
+
+    @Test fun screenReadAndOrdinalClick() = runBlocking {
+        val r = Router()
+        assertEquals(listOf(Command("click_nth", "2")), r.route("ikinci videoyu aç"))
+        assertEquals(listOf(Command("click_nth", "1")), r.route("ilk sonucu aç"))
+        assertEquals(listOf(Command("click_nth", "3")), r.route("3. öğeyi tıkla"))
+        assertEquals(listOf(Command("screen_read")), r.route("ekranda ne var"))
+        val said = mutableListOf<String>(); val ran = mutableListOf<Command>()
+        val p = object : Platform {
+            override suspend fun run(cmd: Command): StepResult { ran += cmd; return StepResult(true) }
+            override suspend fun screenTexts() = listOf("Ara", "Satın al", "Video A")
+        }
+        var ask = 0
+        val c = Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { ask++; false }, { said += it }, planner = null)
+        c.handle("ekranda ne var"); assertTrue(said.last().contains("1) Ara"))
+        c.handle("üçüncü videoyu aç"); assertEquals(Command("click_text", "Video A"), ran.last())
+        c.handle("ikinci öğeyi tıkla")           // 'Satın al' riskli -> onay istenir, hayır denir
+        assertEquals(1, ask); assertEquals(1, ran.size)
+        c.handle("beşinci videoyu aç"); assertTrue(said.last().contains("yok"))
+    }
 }

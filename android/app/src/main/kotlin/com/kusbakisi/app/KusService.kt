@@ -73,6 +73,21 @@ class KusService : AccessibilityService() {
         return (cur ?: node).performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
+    /** Ekrandaki görünür öğelerin yazıları (sırayla, tekrarsız, parola alanları hariç). Yerelde kalır. */
+    fun screenTexts(): List<String> {
+        val root = rootInActiveWindow ?: return emptyList()
+        val all = mutableListOf<AccessibilityNodeInfo>()
+        visit(root, all)
+        val seen = LinkedHashSet<String>()
+        for (n in all) {
+            if (isPassword(n) || n.isEditable) continue
+            val l = labelOf(n).trim()
+            if (l.isNotEmpty() && l.length <= 80) seen += l
+            if (seen.size >= 30) break
+        }
+        return seen.toList()
+    }
+
     /** Odaktaki yazı alanının sonuna ekler. Parola alanı ise reddeder. */
     fun typeText(text: String): String? {
         val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return "Odakta yazı alanı yok"

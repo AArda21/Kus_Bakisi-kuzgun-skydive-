@@ -55,6 +55,9 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         private val QFILL = setOf("video", "videoları", "videolarını", "videoyu", "videosu", "videolar", "izle", "aç", "ara", "oynat", "dinle", "çal", "bul", "göster", "için", "uygulamasını", "uygulaması", "uygulama")
         private val PARTICLES = setOf("da", "de", "ta", "te", "dan", "den", "tan", "ten")
         private val APP_WORDS = setOf("music", "müzik", "studio", "kids", "tv", "lite", "go")
+        private val ORD_WORDS = mapOf("birinci" to 1, "ilk" to 1, "ikinci" to 2, "üçüncü" to 3, "dördüncü" to 4, "beşinci" to 5,
+            "altıncı" to 6, "yedinci" to 7, "sekizinci" to 8, "dokuzuncu" to 9, "onuncu" to 10, "son" to 0)
+        private val ORDINAL = Regex("(?:(birinci|ilk|ikinci|üçüncü|dördüncü|beşinci|altıncı|yedinci|sekizinci|dokuzuncu|onuncu)|(\\d{1,2})(?:\\.|\\s*numaralı|\\s*ncı|\\s*inci)?)(?: (?:sıradaki|öğeyi|öğe|videoyu|video|sonucu|sonuç|şarkıyı|şarkı|bağlantıyı|bağlantı))* (?:aç|tıkla|seç|bas|oynat|izle)")
         private val LEAD = Regex("^(?:ardından|ve sonra|sonra) ")
         private val SPLIT_WORDS = Regex("\\s+(?:ardından|ve sonra|sonra)\\s+|(?<=\\s(?:aç|git|ara|izle|çal|oynat|kapat|bul|artır|kıs|tıkla|bas)) ve\\s+")
     }
@@ -122,6 +125,12 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
     private fun clause(n0: String): List<Command>? {
         val n = n0.split(" ").filter { it !in FILLERS }.joinToString(" ")
         if (n.isEmpty()) return null
+        if (n in setOf("ekranda ne var", "ekranı oku", "ekranda neler var", "ekrana bak")) return listOf(Command("screen_read"))
+        ORDINAL.matchEntire(n)?.let { m ->
+            val w = m.groupValues[1].ifEmpty { m.groupValues[2] }
+            val k = ORD_WORDS[w] ?: w.toIntOrNull()
+            if (k != null && k in 1..30) return listOf(Command("click_nth", k.toString()))
+        }
         MEDIA[n]?.let { return listOf(Command("media", it)) }
         if (n in SWIPE_NEXT) return listOf(Command("swipe", "next 1 2"))
         if (n in SWIPE_PREV) return listOf(Command("swipe", "prev 1 2"))

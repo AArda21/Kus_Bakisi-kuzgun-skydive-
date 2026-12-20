@@ -9,6 +9,8 @@ import kotlinx.coroutines.delay
 /** Telefona özgü işler (erişilebilirlik, intent...). Test için sahtesi yazılır. */
 interface Platform {
     suspend fun run(cmd: Command): StepResult
+    /** Ekrandaki görünür, parola olmayan öğelerin yazıları (yalnızca yerelde kullanılır, hiçbir yere gönderilmez). */
+    suspend fun screenTexts(): List<String> = emptyList()
 }
 
 interface NoteStore {
@@ -82,6 +84,17 @@ class Controller(
             "note_list" -> { say(notes.all().takeLast(10).joinToString(" | ").ifEmpty { "Kayıtlı not yok." }); return true }
             "timers_cancel" -> { timers.forEach { it.cancel() }; timers.clear(); say("Zamanlayıcılar iptal edildi."); return true }
             "later" -> return schedule(cmd)
+            "screen_read" -> {
+                val t = platform.screenTexts()
+                say(if (t.isEmpty()) "Ekranda okunacak bir şey bulamadım (servis kapalı olabilir)." else "Ekranda: " + t.take(15).withIndex().joinToString(" | ") { "${it.index + 1}) ${it.value.take(50)}" })
+                return true
+            }
+            "click_nth" -> {
+                val n = cmd.arg.toIntOrNull() ?: return false
+                val t = platform.screenTexts()
+                if (n !in 1..t.size) { say("Ekranda $n. öğe yok (${t.size} öğe var)."); return false }
+                return step(Command("click_text", t[n - 1].take(60)))
+            }
             "usage_on" -> { usage?.enabled = true; say(if (usage == null) "Öğrenme bu sürümde yok." else "Öğrenme açık: yalnızca hangi uygulamayı hangi saatte açtığını bu telefonda saklarım. Ekran, mesaj, kişi, konum saklanmaz."); return true }
             "usage_off" -> { usage?.enabled = false; say("Öğrenme kapatıldı. Kayıtlar duruyor; silmek için \"öğrendiklerimi sil\" de."); return true }
             "usage_show" -> { say(if (usage == null) "Öğrenme bu sürümde yok." else (if (usage.enabled) "Öğrenme açık. " else "Öğrenme kapalı. ") + Usage.summary(usage.all())); return true }

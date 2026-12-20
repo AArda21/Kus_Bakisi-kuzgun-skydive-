@@ -22,6 +22,8 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
     private val audio get() = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val noService = StepResult(false, "Erişilebilirlik servisi kapalı: Ayarlar > Erişilebilirlik > Kuş Bakışı'nı aç")
 
+    override suspend fun screenTexts(): List<String> = KusService.instance?.screenTexts() ?: emptyList()
+
     override suspend fun run(cmd: Command): StepResult = withContext(Dispatchers.Main) {
         try { dispatch(cmd) } catch (e: Exception) { StepResult(false, "Hata: ${e.javaClass.simpleName}") }
     }
