@@ -36,10 +36,10 @@ class UrlHttp : Http {
             val code = c.responseCode
             NetLog.code = code
             if (code !in 200..299) {
-                val err = (c.errorStream?.bufferedReader()?.readText() ?: "").replace(Regex("\\s+"), " ").take(160)
+                val err = (c.errorStream?.bufferedReader()?.use { it.readText() } ?: "").replace(Regex("\\s+"), " ").take(160)
                 NetLog.last = "HTTP $code ${URL(url).host}: $err"; null
-            } else c.inputStream.bufferedReader().readText()
-        } catch (e: Exception) { NetLog.code = -1; NetLog.last = "Bağlantı yok (${e.javaClass.simpleName})"; null } finally { c.disconnect() }
+            } else c.inputStream.bufferedReader().use { it.readText() }
+        } catch (e: Exception) { NetLog.code = -1; NetLog.last = "Bağlantı yok (${e.javaClass.simpleName})"; null } finally { /* keep-alive: bağlantıyı kapatma */ }
     }
 }
 

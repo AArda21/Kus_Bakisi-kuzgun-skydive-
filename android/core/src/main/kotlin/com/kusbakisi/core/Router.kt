@@ -23,12 +23,12 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
             "müziği aç" to "play", "videoyu devam ettir" to "play",
             "sonraki şarkı" to "next", "sonraki parça" to "next", "şarkıyı geç" to "next", "sıradaki şarkı" to "next", "bir sonraki şarkı" to "next",
             "önceki şarkı" to "prev", "önceki parça" to "prev", "bir önceki şarkı" to "prev",
-            "sesi kapat" to "mute", "sessize al" to "mute", "sesi aç" to "unmute",
+            "sesi kapat" to "mute", "sessize al" to "mute", "sesi geri aç" to "unmute",
         )
         private val SWIPE_NEXT = setOf("geç", "videoyu geç", "bunu geç", "sonraki", "kaydır sonrakine", "sonraki video", "sıradaki video", "sonraki short", "bir sonraki video", "sonrakine geç", "diğer video")
         private val SWIPE_PREV = setOf("önceki video", "bir önceki video", "önceki short")
         private val VOLUME = mapOf(
-            "sesi artır" to "up 5", "sesi yükselt" to "up 5", "sesi biraz artır" to "up 3", "sesi kıs" to "down 5",
+            "sesi artır" to "up 5", "sesi aç" to "up 5", "sesi çok aç" to "up 8", "sesi yükselt biraz" to "up 3", "sesi biraz aç" to "up 3", "sesi yükselt" to "up 5", "sesi biraz artır" to "up 3", "sesi kıs" to "down 5",
             "sesi azalt" to "down 5", "sesi biraz kıs" to "down 3",
         )
         private val NAV = mapOf(
@@ -88,9 +88,11 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         private val WF_RUN = Regex("^(.{1,40}?)\\s+modunu\\s+(?:çalıştır|başlat)$", RegexOption.IGNORE_CASE)
         private val WF_DEL = Regex("^(.{1,40}?)\\s+modunu\\s+sil$", RegexOption.IGNORE_CASE)
         private val NOTE_ADD = Regex("^(?:nota ekle|not al|not ekle|not düş)\\s*[:,]\\s*(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        private val SETTING_TOGGLE = Regex("wifi|wi fi|bluetooth|mobil veri|hotspot|uçak|rahatsız|titreşim|parlak|karanlık|gece modu|nfc|konum|döndür|etmeyi|ayarı|ayarını")
+        private val ALARM2 = Regex("^alarm (?:kur|ayarla|koy) (?:yarın )?(sabah|akşam|öğlen|öğle|gece)?\\s*(?:saat )?(\\d{1,2})(?:[:.](\\d{2}))?$")
         private val CLOCK = Regex("^(?:saat )?(\\d{1,2})[:.](\\d{2})\\s*['’]?\\s*(?:de|da|te|ta)?\\s+(?:bana |beni )?(?:hatırlat|uyar)(?:\\s*[:,]\\s*(.+))?$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         private val TIMER = Regex("^(\\d{1,3})\\s+(saniye|sn|dakika|dk|saat)\\s+sonra\\s+(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-        private val REMIND = Regex("^(?:bana |beni )?(?:hatırlat|uyar)(?:\\s*[:,]\\s*(.+))?$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        private val REMIND = Regex("^(?:bana |beni )?(?:hatırlat|uyar|uyandır)(?:\\s*[:,]\\s*(.+))?$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         private val CALC_TAIL = Regex("\\s+(?:kaç eder|kaçtır|kaç yapar|eşittir|kaç)\\s*\\??$", RegexOption.IGNORE_CASE)
         private val SWIPE_N = Regex("^(\\d{1,2}) (?:tane )?(?:video )?kaydır(?: (\\d{1,2}) saniyede bir)?$")
         private val VOL_PCT = Regex("^sesi yüzde (\\d{1,3}) yap$")
@@ -239,7 +241,7 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
             return listOfNotNull(target, Command("autoswipe", sec?.toString() ?: "end"))
         }
         if (target != null && target.verb == "open_url" && !wantsSwipe && Regex("aç|git|gir|başlat|izle|göster|\\bvideo").containsMatchIn(n)) return listOf(target)
-        if (target != null && wantsSwipe && Regex("\\b(?:aç|git|gir)\\b").containsMatchIn(n)) {
+        if (target != null && wantsSwipe && Regex("(?<![\\p{L}])(?:aç|git|gir)(?![\\p{L}])").containsMatchIn(n)) {
             return listOf(target, Command("wait", "3"), Command("swipe", "next 1 2"))
         }
         return null
@@ -304,11 +306,23 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
             "sola kaydır", "ekranı sola kaydır", "sola geç" -> return listOf(Command("scroll", "left"))
             "feneri aç", "el fenerini aç", "fener aç", "flaşı aç", "ışığı aç", "feneri yak" -> return listOf(Command("torch", "on"))
             "feneri kapat", "el fenerini kapat", "fener kapat", "flaşı kapat", "ışığı kapat", "feneri söndür" -> return listOf(Command("torch", "off"))
-            "ekranı kilitle", "telefonu kilitle", "kilitle", "ekranı kapat" -> return listOf(Command("nav", "lock"))
+            "ekranı kilitle", "telefonu kilitle", "kilitle", "ekranı kapat", "kilitle telefonu", "telefonu kapat", "telefonu uyut" -> return listOf(Command("nav", "lock"))
+            "şarkıyı değiştir", "şarkı değiştir", "başka şarkı", "başka bir şarkı aç", "bunu geç şarkıyı" -> return listOf(Command("media", "next"))
+            "bir önceki videoya dön", "önceki videoya dön", "önceki videoya geç", "bir önceki videoya geç", "bir önceki videoya git", "geri video", "yukarı video" -> return listOf(Command("swipe", "prev 1 2"))
+            "beğen", "videoyu beğen", "bunu beğen" -> return listOf(Command("click_text", "beğen"))
+            "abone ol", "kanala abone ol" -> return listOf(Command("click_text", "abone ol"))
+            "yorumlara bak", "yorumları aç", "yorumları göster", "yorumlar" -> return listOf(Command("click_text", "yorum"))
+            "ekranda ne yazıyor", "ekranda ne yazıyor bana", "ekrandakini oku", "okuyabilir misin ekranı", "ekranı okur musun", "ekranda ne görüyorsun" -> return listOf(Command("screen_read"))
             "hızlı ayarlar", "hızlı ayarları aç", "kontrol merkezi" -> return listOf(Command("nav", "quick_settings"))
             "bunu kapat", "kapat", "pencereyi kapat", "geri gel" -> return listOf(Command("nav", "back"))
             "uygulamayı kapat", "uygulamadan çık", "çık" -> return listOf(Command("nav", "home"))
             "enter", "entera bas", "enter bas", "aramayı yap", "ara butonuna bas" -> return listOf(Command("nav", "enter"))
+        }
+        ALARM2.matchEntire(n)?.let { m ->
+            var h = m.groupValues[2].toInt(); val mi = m.groupValues[3].ifEmpty { "0" }.toInt()
+            if (m.groupValues[1] in setOf("akşam", "gece") && h in 1..11) h += 12
+            if (m.groupValues[1] in setOf("öğlen", "öğle") && h in 1..5) h += 12
+            if (h < 24 && mi < 60) return listOf(Command("alarm", "%02d:%02d".format(h, mi)))
         }
         ALARM.matchEntire(n)?.let { m ->
             var h = m.groupValues[2].toInt(); val mi = m.groupValues[3].ifEmpty { "0" }.toInt()
@@ -374,6 +388,7 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
             var name = t.dropLast(1).joinToString(" ").removeSuffix(" uygulamasını").removeSuffix(" uygulaması").removeSuffix(" uygulamasi")
             name = name.trim()
             name = APP_ALIAS[name] ?: name
+            if (SETTING_TOGGLE.containsMatchIn(name) || name.split(" ").let { w -> w.size >= 2 && w[0].length > 5 && Regex("(?:da|de|ta|te)$").containsMatchIn(w[0]) }) return null   // ayar anahtarı: ekranı gören yapay zekâ halleder
             if (name.isNotEmpty() && name.split(" ").size <= 3) return listOf(Command("open_app", name))
         }
         return null

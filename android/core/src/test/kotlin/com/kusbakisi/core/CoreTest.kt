@@ -586,3 +586,18 @@ class PlannerTest {
         assertTrue(pl.seen.any { it.contains("Sen: ekranda ne var") })
     }
 }
+
+class Round1Test {
+    private val r = Router()
+    private fun v(s: String) = r.route(s)?.joinToString(";") { it.verb + " " + it.arg }?.trim()
+    @Test fun feedWithTurkishLetterBoundary() = assertEquals("open_app tiktok;wait 3;swipe next 1 2", v("tiktok aç kaydırmaya başla"))
+    @Test fun volumeOpenMeansUp() { assertEquals("volume up 5", v("sesi aç")); assertEquals("volume up 5", v("sesi aç biraz")) }
+    @Test fun settingTogglesGoToAgentNotOpenApp() {
+        assertNull(v("uçak modunu aç")); assertNull(v("rahatsız etmeyi aç")); assertNull(v("wifi aç")); assertNull(v("instagramda keşfet'e gir"))
+    }
+    @Test fun shortCommands() {
+        assertEquals("media next", v("şarkıyı değiştir")); assertEquals("swipe prev 1 2", v("bir önceki videoya dön"))
+        assertEquals("click_text beğen", v("beğen")); assertEquals("screen_read", v("ekranda ne yazıyor")); assertEquals("nav lock", v("kilitle telefonu"))
+        assertEquals("alarm 07:00", v("alarm kur sabah yedi")); assertEquals("later 300 notify Süre doldu", v("5 dakika sonra beni uyandır"))
+    }
+}

@@ -56,7 +56,11 @@ class VoiceCapture {
         while (!cancelled()) {
             val n = r.read(buf, 0, FRAME)
             if (n <= 0) continue
-            if (pause()) { if (speaking) return null; pre.clear(); continue }
+            if (pause()) {
+                // Uygulama konuşmaya başladı. O ana dek söylediklerin yeterince uzunsa kaybolmasın, teslim et.
+                if (speaking) return if (speechMs >= 400) wav(out.toByteArray()) else null
+                pre.clear(); continue
+            }
             var sum = 0.0
             for (i in 0 until n) sum += buf[i].toDouble() * buf[i]
             val rms = sqrt(sum / n)

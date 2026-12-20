@@ -39,9 +39,9 @@ object Whisper {
             }
             NetLog.code = c.responseCode
             if (c.responseCode !in 200..299) {
-                NetLog.last = "Ses tanıma HTTP ${c.responseCode}: " + (c.errorStream?.bufferedReader()?.readText() ?: "").take(140); null
+                NetLog.last = "Ses tanıma HTTP ${c.responseCode}: " + (c.errorStream?.bufferedReader()?.use { it.readText() } ?: "").take(140); null
             } else {
-                val body = c.inputStream.bufferedReader().readText()
+                val body = c.inputStream.bufferedReader().use { it.readText() }
                 // Konuşma yoksa (no_speech_prob yüksek) ya da çok güvensizse at: video sesi/gürültü uydurmaları.
                 val noSpeech = Regex("\"no_speech_prob\"\\s*:\\s*([0-9.eE+-]+)").findAll(body).map { it.groupValues[1].toDoubleOrNull() ?: 0.0 }.toList()
                 val logp = Regex("\"avg_logprob\"\\s*:\\s*([0-9.eE+-]+)").findAll(body).map { it.groupValues[1].toDoubleOrNull() ?: 0.0 }.toList()
@@ -51,6 +51,7 @@ object Whisper {
                     ?.replace(Regex("\\\\u([0-9a-fA-F]{4})")) { it.groupValues[1].toInt(16).toChar().toString() }
                     ?.replace("\\n", " ")?.replace("\\\"", "\"")?.replace("\\\\", "\\")
             }
-        } catch (e: Exception) { NetLog.code = -1; NetLog.last = "Ses tanıma: bağlantı yok"; null } finally { c.disconnect() }
+        } catch (e: Exception) { NetLog.code = -1; NetLog.last = "Ses tanıma: bağlantı yok"; null } // disconnect() çağrılmaz: bağlantı canlı tutulur (keep-alive), sonraki istek TLS el sıkışmasını atlar.
+        finally { }
     }
 }
