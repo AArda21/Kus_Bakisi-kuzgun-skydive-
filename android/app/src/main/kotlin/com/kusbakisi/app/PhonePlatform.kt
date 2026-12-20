@@ -1,0 +1,124 @@
+package com.kusbakisi.app
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.net.Uri
+import android.provider.Settings
+import android.view.KeyEvent
+import com.kusbakisi.core.Command
+import com.kusbakisi.core.Platform
+import com.kusbakisi.core.Router
+import com.kusbakisi.core.StepResult
+import com.kusbakisi.core.Text
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+class PhonePlatform(private val ctx: Context, private val router: Router) : Platform {
+    private val audio get() = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val noService = StepResult(false, "Erişilebilirlik servisi kapalı: Ayarlar > Erişilebilirlik > Kuş Bakışı'nı aç")
+
+    override suspend fun run(cmd: Command): StepResult = withContext(Dispatchers.Main) {
+        try { dispatch(cmd) } catch (e: Exception) { StepResult(false, "Hata: ${e.javaClass.simpleName}") }
+    }
+
+    private suspend fun dispatch(cmd: Command): StepResult {
+        val a = cmd.arg
+        return when (cmd.verb) {
+            "open_app" -> openApp(a)
+            "open_url" -> view(a)
+            "search" -> view(router.searchUrl(a))
+            "yt_search" -> view(router.youtubeSearchUrl(a))
+            "media" -> media(a)
+            "volume" -> volume(a)
+            "scroll" -> KusService.instance?.let { StepResult(it.swipe(if (a == "down") "up" else "down"), "Kaydırılamadı") } ?: noService
+            "swipe" -> swipe(a)
+            "nav" -> KusService.instance?.let { StepResult(it.global(a), "Yapılamadı") } ?: noService
+            "click_text" -> KusService.instance?.let { StepResult(it.clickText(a), "'$a' yazılı öğe ekranda bulunamadı") } ?: noService
+            "type" -> KusService.instance?.let { s -> s.typeText(a)?.let { StepResult(false, it) } ?: StepResult(true) } ?: noService
+            "notify" -> { notify(a); StepResult(true) }
+            else -> StepResult(false, "Desteklenmeyen komut: ${cmd.verb}")
+        }
+    }
+
+    private fun start(i: Intent): Boolean {
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        (KusService.instance ?: ctx).startActivity(i)
+        return true
+    }
+
+    private fun view(url: String): StepResult = try { start(Intent(Intent.ACTION_VIEW, Uri.parse(url))); StepResult(true) }
+    catch (e: Exception) { StepResult(false, "Adres açılamadı") }
+
+    private fun openApp(name: String): StepResult {
+        val want = Text.fold(name)
+        if (want in setOf("ayarlar", "ayar")) return StepResult(start(Intent(Settings.ACTION_SETTINGS)))
+        if (want == "kamera") return StepResult(start(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)))
+        val pm = ctx.packageManager
+        val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = pm.queryIntentActivities(main, 0).map { it to Text.fold(it.loadLabel(pm).toString()) }
+        val hit = apps.firstOrNull { it.second == want }
+            ?: apps.firstOrNull { it.second.startsWith(want) }
+            ?: apps.firstOrNull { it.second.contains(want) }
+        if (hit != null) {
+            val ai = hit.first.activityInfo
+            start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(ai.packageName, ai.name))
+            return StepResult(true)
+        }
+        Router.SITES[Text.normalize(name)]?.let { return view(it) }
+        return StepResult(false, "'$name' adlı uygulama bulunamadı")
+    }
+
+    private fun media(a: String): StepResult {
+        when (a) {
+            "mute" -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
+            "unmute" -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, AudioManager.FLAG_SHOW_UI)
+            else -> {
+                val key = when (a) {
+                    "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+                    "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                    "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+                    "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+                    else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                }
+                audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+                audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+            }
+        }
+        return StepResult(true)
+    }
+
+    private fun volume(a: String): StepResult {
+        val (kind, n) = a.split(" ").let { it[0] to it[1].toInt() }
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (kind == "set") {
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, (n * max / 100.0).toInt().coerceIn(0, max), AudioManager.FLAG_SHOW_UI)
+        } else repeat(n) {
+            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                if (kind == "up") AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+        }
+        return StepResult(true)
+    }
+
+    private suspend fun swipe(a: String): StepResult {
+        val s = KusService.instance ?: return noService
+        val (dir, n, sec) = a.split(" ").let { Triple(it[0], it[1].toInt(), it[2].toLong()) }
+        repeat(n) { i ->
+            if (!s.swipe(if (dir == "next") "up" else "down")) return StepResult(false, "Kaydırma yapılamadı")
+            if (i < n - 1 || n == 1) delay(if (n == 1) 0 else sec * 1000)
+        }
+        return StepResult(true)
+    }
+
+    private fun notify(text: String) {
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(NotificationChannel("kus", "Kuş Bakışı", NotificationManager.IMPORTANCE_HIGH))
+        val n = android.app.Notification.Builder(ctx, "kus").setContentTitle("Kuş Bakışı").setContentText(text)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder).setAutoCancel(true).build()
+        nm.notify((System.currentTimeMillis() % 100000).toInt(), n)
+    }
+}

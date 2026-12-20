@@ -1,0 +1,104 @@
+package com.kusbakisi.core
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+
+/** Telefona özgü işler (erişilebilirlik, intent...). Test için sahtesi yazılır. */
+interface Platform {
+    suspend fun run(cmd: Command): StepResult
+}
+
+interface NoteStore {
+    fun add(text: String): Boolean
+    fun all(): List<String>
+}
+
+class MemoryNotes : NoteStore {
+    private val items = mutableListOf<String>()
+    override fun add(text: String): Boolean {
+        if (text.isBlank() || text.length > 300 || Safety.secretReason(text).isNotEmpty() || items.size >= 200) return false
+        items += text.trim(); return true
+    }
+    override fun all() = items.toList()
+}
+
+class Controller(
+    private val router: Router,
+    private val platform: Platform,
+    private val notes: NoteStore,
+    private val scope: CoroutineScope,
+    private val confirm: suspend (String) -> Boolean,
+    private val say: (String) -> Unit,
+    private val sleep: suspend (Long) -> Unit = { delay(it) },
+) {
+    private val timers = mutableListOf<Job>()
+    @Volatile private var stopped = false
+
+    companion object { const val MAX_TIMERS = 10; const val MAX_STEPS = 20 }
+
+    val pendingTimers: Int get() { timers.removeAll { !it.isActive }; return timers.size }
+
+    fun stop() {
+        stopped = true
+        timers.forEach { it.cancel() }
+        timers.clear()
+    }
+
+    suspend fun handle(text: String) {
+        if (router.isStop(text)) { stop(); say("Durdum."); return }
+        stopped = false
+        val cmds = router.route(text)
+        if (cmds == null) { say("Anlayamadım: \"${text.take(60)}\""); return }
+        if (cmds.size > MAX_STEPS) { say("Adım sınırı aşıldı."); return }
+        for (c in cmds) {
+            if (stopped) { say("Durduruldu."); return }
+            if (!step(c)) return
+        }
+    }
+
+    private suspend fun step(cmd: Command): Boolean {
+        val d = Safety.check(cmd)
+        if (d.action == Action.DENY) { say("Yapılamaz: ${d.reason}"); return false }
+        if (d.action == Action.CONFIRM) {
+            val ok = try { confirm(d.reason) } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
+            if (!ok) { say("Onay verilmedi, durdu."); return false }
+            if (Safety.check(cmd).action == Action.DENY) return false
+        }
+        when (cmd.verb) {
+            "say" -> { say(cmd.arg); return true }
+            "notify" -> { say(cmd.arg); platform.run(cmd); return true }
+            "note_add" -> { say(if (notes.add(cmd.arg)) "Not eklendi." else "Not eklenemedi."); return true }
+            "note_list" -> { say(notes.all().takeLast(10).joinToString(" | ").ifEmpty { "Kayıtlı not yok." }); return true }
+            "timers_cancel" -> { timers.forEach { it.cancel() }; timers.clear(); say("Zamanlayıcılar iptal edildi."); return true }
+            "later" -> return schedule(cmd)
+        }
+        val r = platform.run(cmd)
+        if (!r.ok) say(r.detail.ifEmpty { "İşlem yapılamadı." })
+        else if (r.detail.isNotEmpty()) say(r.detail)
+        return r.ok
+    }
+
+    private fun schedule(cmd: Command): Boolean {
+        timers.removeAll { !it.isActive }
+        if (timers.size >= MAX_TIMERS) { say("Zamanlayıcı sınırına ($MAX_TIMERS) ulaşıldı."); return false }
+        val secs = cmd.arg.substringBefore(" ").toLong()
+        val rest = cmd.arg.substringAfter(" ")
+        val inner = Command(rest.substringBefore(" "), rest.substringAfter(" ", ""))
+        timers += scope.launch {
+            sleep(secs * 1000)
+            if (Safety.check(inner).action != Action.ALLOW) return@launch
+            if (inner.verb == "notify") { say(inner.arg); platform.run(inner) } else platform.run(inner)
+        }
+        say(human(secs) + " sonra yapılacak.")
+        return true
+    }
+
+    private fun human(s: Long) = when {
+        s % 3600 == 0L -> "${s / 3600} saat"
+        s % 60 == 0L -> "${s / 60} dakika"
+        else -> "$s saniye"
+    }
+}

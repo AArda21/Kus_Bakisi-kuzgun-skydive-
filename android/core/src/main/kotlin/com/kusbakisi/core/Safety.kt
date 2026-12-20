@@ -1,0 +1,84 @@
+package com.kusbakisi.core
+
+/** Güvenlik kapısı: bilinmeyen komut = reddedilir. Parola/kart/kimlik asla yazılmaz. */
+object Safety {
+    private val card = Regex("(?<!\\d)(?:\\d[ -]?){12,18}\\d(?!\\d)")
+    private val tckn = Regex("(?<!\\d)[1-9]\\d{10}(?!\\d)")
+    private val secretWords = listOf("parola", "sifre", "password", "cvv", "pin kodu")
+    private val riskyStems = listOf(
+        "satin", "ode", "gonder", "sil", "kaldir", "onayla", "indir", "siparis", "paylas", "yayinla",
+        "ayar", "kabul", "izin", "yukle", "send", "delete", "buy", "pay", "download", "remove", "purchase", "share", "post", "confirm",
+    )
+    private val downloadExt = listOf(".apk", ".exe", ".msi", ".zip", ".rar", ".7z", ".bat")
+    const val MAX_TIMER_SECONDS = 43200
+
+    fun secretReason(text: String): String {
+        val folded = Text.fold(text)
+        val digits = folded.replace(Regex("(?<=\\d)[\\s.,:;/()_–—-]+(?=\\d)"), "")
+        if (card.containsMatchIn(digits) || tckn.containsMatchIn(digits) || Regex("\\d{13,}").containsMatchIn(digits)) {
+            return "kart/kimlik numarası yazılmaz"
+        }
+        if (secretWords.any { folded.contains(it) }) return "parola ve gizli bilgiler yazılmaz"
+        return ""
+    }
+
+    fun isRisky(label: String): Boolean {
+        val words = Text.fold(label).split(" ")
+        return words.any { w -> riskyStems.any { w.startsWith(it) } }
+    }
+
+    fun check(cmd: Command): Decision {
+        val a = cmd.arg.trim()
+        return when (cmd.verb) {
+            "open_app" -> when {
+                a.isEmpty() || a.length > 40 -> deny("uygulama adı geçersiz")
+                Text.fold(a) in setOf("ayarlar", "ayar") -> Decision(Action.CONFIRM, "Ayarlar açılacak")
+                else -> allow()
+            }
+            "open_url" -> {
+                val m = Regex("^(https?)://([^/\\s]+)(/\\S*)?$", RegexOption.IGNORE_CASE).find(a)
+                when {
+                    m == null -> deny("yalnızca http/https adresleri açılır")
+                    downloadExt.any { a.lowercase().substringBefore("?").endsWith(it) } -> Decision(Action.CONFIRM, "indirme olabilir: $a")
+                    secretReason(a).isNotEmpty() -> deny("adreste hassas içerik var")
+                    else -> allow()
+                }
+            }
+            "search", "yt_search" -> if (a.isEmpty() || a.length > 120) deny("arama metni geçersiz")
+                else secretReason(a).let { if (it.isNotEmpty()) deny(it) else allow() }
+            "media" -> if (a in setOf("next", "prev", "play", "pause", "toggle", "mute", "unmute")) allow() else deny("geçersiz medya komutu")
+            "volume" -> if (Regex("(?:up|down) (?:[1-9]|1[0-5])|set (?:\\d|[1-9]\\d|100)").matches(a)) allow() else deny("ses: up|down 1-15, set 0-100")
+            "scroll" -> if (a == "up" || a == "down") allow() else deny("scroll up|down")
+            "swipe" -> {
+                val m = Regex("(next|prev) (\\d{1,2}) (\\d{1,2})").matchEntire(a)
+                if (m != null && m.groupValues[2].toInt() in 1..50 && m.groupValues[3].toInt() in 2..60) allow() else deny("swipe next|prev <1-50> <2-60 sn>")
+            }
+            "nav" -> if (a in setOf("back", "home", "recents", "notifications", "screenshot")) allow() else deny("geçersiz gezinme")
+            "click_text" -> when {
+                a.isEmpty() || a.length > 60 -> deny("tıklanacak yazı geçersiz")
+                isRisky(a) -> Decision(Action.CONFIRM, "riskli düğme: $a")
+                else -> allow()
+            }
+            "type" -> when {
+                a.isEmpty() || a.length > 300 -> deny("yazı boş ya da çok uzun")
+                else -> secretReason(a).let { if (it.isNotEmpty()) deny(it) else allow() }
+            }
+            "later" -> {
+                val m = Regex("(\\d{1,5}) (media|nav|open_app|open_url|notify|volume)(?: (.*))?", RegexOption.DOT_MATCHES_ALL).matchEntire(a)
+                if (m == null || m.groupValues[1].toInt() !in 1..MAX_TIMER_SECONDS) {
+                    deny("zamanlama: en çok 12 saat; yalnızca medya, gezinme, uygulama/adres açma, ses ve uyarı")
+                } else {
+                    val inner = check(Command(m.groupValues[2], m.groupValues[3].trim()))
+                    if (inner.action != Action.ALLOW) deny("zamanlanan işlem onay gerektiriyor ya da izin verilmiyor") else allow()
+                }
+            }
+            "notify" -> if (a.isEmpty() || a.length > 120 || secretReason(a).isNotEmpty()) deny("hatırlatma metni geçersiz") else allow()
+            "note_add" -> if (a.isEmpty() || a.length > 300 || secretReason(a).isNotEmpty()) deny("not geçersiz ya da hassas") else allow()
+            "note_list", "say", "timers_cancel", "stop" -> allow()
+            else -> deny("desteklenmeyen komut: ${cmd.verb}")
+        }
+    }
+
+    private fun allow() = Decision(Action.ALLOW)
+    private fun deny(r: String) = Decision(Action.DENY, r)
+}
