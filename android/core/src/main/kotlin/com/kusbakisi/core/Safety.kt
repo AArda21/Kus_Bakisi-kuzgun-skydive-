@@ -79,6 +79,9 @@ object Safety {
                 if (m != null && m.groupValues[2].toInt() in 1..50 && m.groupValues[3].toInt() in 2..60) allow() else deny("swipe next|prev <1-50> <2-60 sn>")
             }
             "nav" -> if (a in setOf("back", "home", "recents", "notifications", "screenshot")) allow() else deny("geçersiz gezinme")
+            "read" -> if (a in setOf("screen", "message")) allow() else deny("okuma türü geçersiz")
+            "settings" -> Decision(Action.CONFIRM, "Uygulama ayarları açılacak")
+            "pick" -> if (a == "focus" || Regex("(video|result) ([1-9]|10)").matches(a)) allow() else deny("geçersiz seçim")
             "click_text" -> when {
                 a.isEmpty() || a.length > 60 -> deny("tıklanacak yazı geçersiz")
                 forbiddenRequest(a) || "ara" in Text.fold(a).split(" ") -> deny("Arama ve SMS desteklenmiyor.")

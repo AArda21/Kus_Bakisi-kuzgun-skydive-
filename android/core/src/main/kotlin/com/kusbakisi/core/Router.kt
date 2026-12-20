@@ -118,6 +118,7 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
 
     private fun clause(n0: String): List<Command>? {
         val plain = n0.split(" ").filter { it !in FILLERS }.joinToString(" ")
+        ScreenLanguage.parse(plain)?.let { return listOf(it) }
         FastCommands.gesture(plain)?.let { return listOf(it) }
         val n = FastCommands.correctSite(plain)
         if (n.isEmpty()) return null

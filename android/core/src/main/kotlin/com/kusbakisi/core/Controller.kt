@@ -40,7 +40,7 @@ class Controller(
     private val timers = mutableListOf<Job>()
     @Volatile private var generation = 0L
 
-    companion object { const val MAX_TIMERS = 10; const val MAX_STEPS = 20 }
+    companion object { const val MAX_TIMERS = 10; const val MAX_STEPS = 15 }
 
     val pendingTimers: Int get() { timers.removeAll { !it.isActive }; return timers.size }
 
@@ -65,17 +65,38 @@ class Controller(
         if (ticket != generation) return
         if (cmds.isNullOrEmpty()) { say("Komutu anlayamadım."); return }
         if (cmds.size > MAX_STEPS) { say("Adım sınırı aşıldı."); return }
+        val screen = (platform as? ScreenPort)?.let {
+            ScreenFlow(it, sleep, { reason -> approve(reason, ticket) }) { generation == ticket }
+        }
         for (c in cmds) {
-            if (ticket != generation || !step(c, ticket)) return
+            if (local == null && c.verb !in LlmPlanner.VERBS) { say("Yapılamaz. İzin verilmeyen model adımı."); return }
+            if (ticket != generation || !step(c, ticket, screen)) return
+            if (screen != null) when (c.verb) {
+                "open_app" -> screen.expectedApp = Apps.packages[Text.fold(c.arg)]
+                "yt_search" -> screen.expectedApp = Apps.YOUTUBE
+                "nav", "search", "open_url" -> screen.expectedApp = null
+            }
             if (local == null && c.verb == "say") return
         }
     }
 
-    private suspend fun step(cmd: Command, ticket: Long): Boolean {
+    private suspend fun approve(reason: String, ticket: Long): Boolean {
+        val ok = try { withTimeoutOrNull(15_000) { confirm(reason) } ?: false }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { false }
+        return ok && ticket == generation
+    }
+
+    private suspend fun step(cmd: Command, ticket: Long, screen: ScreenFlow?): Boolean {
         val d = Safety.check(cmd)
         if (d.action == Action.DENY) { say("Yapılamaz: ${d.reason}"); return false }
+        if (screen != null && cmd.verb in ScreenFlow.verbs) {
+            val result = screen.run(cmd)
+            if (!result.ok && ticket == generation) say(result.detail)
+            return result.ok
+        }
         if (d.action == Action.CONFIRM) {
-            val ok = try { withTimeoutOrNull(15_000) { confirm(d.reason) } ?: false } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
+            val ok = approve(d.reason, ticket)
             if (ticket != generation) return false
             if (!ok) { say("Onay verilmedi, durdu."); return false }
             if (Safety.check(cmd).action == Action.DENY) return false

@@ -1,0 +1,152 @@
+package com.kusbakisi.core
+
+/** Tek isteğin ömrüyle sınırlı. Bu nesneler Planner, günlük veya öğrenme deposuna verilmez. */
+data class Item(
+    val key: String, val label: String, val clickable: Boolean = false,
+    val focused: Boolean = false, val editable: Boolean = false,
+    val kind: String = "", val risk: String = "", val draft: String = ""
+)
+
+data class Frame(val app: String, val window: Int, val items: List<Item>)
+
+interface ScreenPort {
+    fun snapshot(): Frame?
+    /** Android köprüsü pencereyi ve düğümü eylemden hemen önce yeniden doğrular. */
+    fun perform(expected: Frame, item: Item, text: String? = null): Boolean
+    fun showLocal(text: String)
+}
+
+object Apps {
+    const val YOUTUBE = "com.google.android.youtube"
+    const val CHROME = "com.android.chrome"
+    const val SPOTIFY = "com.spotify.music"
+    val packages = mapOf("youtube" to YOUTUBE, "spotify" to SPOTIFY, "chrome" to CHROME,
+        "instagram" to "com.instagram.android", "whatsapp" to "com.whatsapp", "telegram" to "org.telegram.messenger",
+        "tiktok" to "com.zhiliaoapp.musically", "chatgpt" to "com.openai.chatgpt", "claude" to "com.anthropic.claude")
+    val messengers = setOf("com.whatsapp", "com.whatsapp.w4b", "com.instagram.android", "org.telegram.messenger")
+    fun blocked(pkg: String) = pkg == "com.kusbakisi.app" || pkg.contains(Regex("""(?:^|\.)(?:dialer|incallui|contacts|phone|mms|messaging|sms)(?:\.|$)"""))
+}
+
+internal object ScreenLanguage {
+    private val rank = listOf("ilk", "ikinci", "ucuncu", "dorduncu", "besinci", "altinci", "yedinci", "sekizinci", "dokuzuncu", "onuncu")
+    private val ordinal = Regex("""(\w+) (videoyu|video|sonucu|ogeyi|dugmeyi|secenegi) (ac|sec|oynat|tikla)""")
+
+    fun parse(n: String): Command? {
+        val s = Text.fold(n)
+        when (s) {
+            "suna tikla", "buna tikla", "suna bas", "bunu sec" -> return Command("pick", "focus")
+            "ekranda ne var", "ekrani oku", "ekrani goster", "dugmeleri listele" -> return Command("read", "screen")
+            "mesaji oku", "son mesaji oku", "mesajlari oku", "mesajimi oku" -> return Command("read", "message")
+            "bu uygulamada ayarlara git", "uygulamanin ayarlarini ac", "uygulama ayarlarina git" -> return Command("settings")
+        }
+        val m = ordinal.matchEntire(s) ?: return null
+        val index = when (val word = m.groupValues[1]) {
+            "birinci" -> 1
+            else -> word.toIntOrNull() ?: (rank.indexOf(word) + 1)
+        }
+        if (index !in 1..10) return null
+        val kind = if (m.groupValues[2].startsWith("video")) "video" else "result"
+        return Command("pick", "$kind $index")
+    }
+}
+
+/** Yalnız izinli işlemler uygulanır. Bulunamayan hedefi bekler, yapılmış eylemi tekrarlamaz. */
+internal class ScreenFlow(
+    private val screen: ScreenPort,
+    private val pause: suspend (Long) -> Unit,
+    private val approve: suspend (String) -> Boolean,
+    private val active: () -> Boolean
+) {
+    private var remaining = 8
+    var expectedApp: String? = null
+    private val missing = StepResult(false, "Güvenli ve tek bir hedef bulamadım.")
+    private val changed = StepResult(false, "Ekran değişti. İşlem durdu.")
+
+    companion object {
+        val verbs = setOf("pick", "read", "settings", "click_text", "type")
+    }
+
+    private suspend fun find(select: (Frame) -> Item?): Pair<Frame, Item>? {
+        while (remaining > 0 && active()) {
+            remaining--
+            val frame = screen.snapshot()
+            if (frame != null && !Apps.blocked(frame.app) && (expectedApp == null || expectedApp == frame.app)) {
+                select(frame)?.let { return frame to it }
+            }
+            if (remaining > 0) pause(180)
+        }
+        return null
+    }
+
+    private fun Frame.buttons() = items.filter { it.clickable && !it.editable && it.label.isNotBlank() }
+
+    private fun Frame.button(names: Set<String>): Item? {
+        val buttons = buttons()
+        val exact = buttons.filter { Text.fold(it.label) in names }
+        if (exact.isNotEmpty()) return exact.singleOrNull()
+        return buttons.filter { item ->
+            val label = " " + Text.fold(item.label) + " "
+            names.any { it.length >= 3 && " $it " in label }
+        }.singleOrNull()
+    }
+
+    private suspend fun act(target: Pair<Frame, Item>, cmd: Command, text: String? = null): StepResult {
+        val (frame, item) = target
+        if (!active() || Safety.secretReason(item.label + " " + item.risk).isNotEmpty()) return missing
+        val actual = if (text == null) Safety.check(Command("click_text", item.label)) else {
+            if (!item.editable || Safety.secretReason(item.draft + text).isNotEmpty()) return missing
+            Safety.check(Command("type", text))
+        }
+        val request = Safety.check(cmd)
+        if (Action.DENY in listOf(actual.action, request.action) || Safety.forbiddenRequest(item.risk)) return missing
+        val risk = actual.action == Action.CONFIRM || request.action == Action.CONFIRM ||
+            Safety.isRisky(item.risk) || frame.app == "com.android.settings"
+        if (risk && !approve("Uygulama • " + frame.app + "\nHedef • " + item.label.take(80) + "\nDevam edilsin mi?"))
+            return StepResult(false, "Onay verilmedi, durdu.")
+        if (!active() || screen.snapshot() != frame) return changed
+        return if (screen.perform(frame, item, text)) StepResult(true) else changed
+    }
+
+    private suspend fun read(message: Boolean): StepResult {
+        val (frame, _) = find { f ->
+            if (message && f.app !in Apps.messengers) null
+            else f.items.firstOrNull { !it.editable && (!message || it.kind == "message") }
+        } ?: return missing
+        val labels = frame.items.filter { !it.editable && (!message || it.kind == "message") }.map { it.label }
+        // Bölünmüş kart/kimlik numaralarını komşu düğümlerden yeniden kurma.
+        if (Regex("""(?:\d[\s.,/-]*){11}""").containsMatchIn(labels.joinToString(" "))) return missing
+        val safe = labels.filter { it.isNotBlank() && Safety.secretReason(it).isEmpty() }
+        val result = if (message) safe.lastOrNull() else safe.distinct().take(12).joinToString(" • ")
+        if (!active() || result.isNullOrBlank() || screen.snapshot() != frame) return missing
+        screen.showLocal(result.take(600))
+        return StepResult(true)
+    }
+
+    private suspend fun settings(): StepResult {
+        val labels = setOf("ayarlar", "settings", "ayarlar ve gizlilik")
+        val target = find { it.button(labels) ?: it.button(setOf("menu", "diger", "more options", "profil")) }
+            ?: return missing
+        if (labels.any { it in Text.fold(target.second.label) }) return act(target, Command("settings"))
+        expectedApp = target.first.app
+        val opened = act(target, Command("click_text", target.second.label))
+        if (!opened.ok) return opened
+        val done = find { it.button(labels) } ?: return missing
+        return act(done, Command("settings"))
+    }
+
+    suspend fun run(cmd: Command): StepResult {
+        if (cmd.verb == "read") return read(cmd.arg == "message")
+        if (cmd.verb == "settings") return settings()
+        val target = find { frame ->
+            when (cmd.verb) {
+                "type" -> frame.items.singleOrNull { it.editable && it.focused }
+                "click_text" -> frame.button(setOf(Text.fold(cmd.arg)))
+                "pick" -> if (cmd.arg == "focus") frame.buttons().singleOrNull { it.focused }
+                    else frame.buttons().filter { it.kind == cmd.arg.substringBefore(" ") }
+                        .getOrNull(cmd.arg.substringAfter(" ").toInt() - 1)
+                else -> null
+            }
+        } ?: return missing
+        return act(target, cmd, cmd.arg.takeIf { cmd.verb == "type" })
+    }
+}
