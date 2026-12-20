@@ -648,3 +648,27 @@ class Round2Test {
         assertTrue(agentAsked >= 1); assertFalse(said.any { it.contains("bulunamadı") })
     }
 }
+
+class VoiceprintTest {
+    private val a = FloatArray(32) { (it % 5 - 2).toFloat() }
+    private val b = FloatArray(32) { ((it * 7) % 11 - 5).toFloat() }
+    @Test fun sameVectorIsZeroDistance() = assertTrue(Voiceprint.distance(a, a) < 1e-9)
+    @Test fun differentVectorFarAndMismatchRejected() {
+        assertTrue(Voiceprint.distance(a, b) > 0.7); assertEquals(2.0, Voiceprint.distance(a, FloatArray(5)))
+        assertFalse(Voiceprint.same(a, b, Voiceprint.NORMAL))
+    }
+    @Test fun noPrintOrNoSampleIsAccepted() { assertTrue(Voiceprint.accept(null, b, 0.5)); assertTrue(Voiceprint.accept(a, null, 0.5)) }
+    @Test fun meanOfScaledCopiesMatches() {
+        val m = Voiceprint.mean(listOf(a, FloatArray(32) { a[it] * 3 }))!!
+        assertTrue(Voiceprint.distance(m, a) < 1e-6)
+        assertNull(Voiceprint.mean(listOf(a, FloatArray(4))))
+    }
+    @Test fun roundTripAndParseGuards() {
+        assertTrue(Voiceprint.distance(Voiceprint.parse(Voiceprint.format(a))!!, a) < 1e-6)
+        assertNull(Voiceprint.parse("1,2,3")); assertNull(Voiceprint.parse(null))
+    }
+    @Test fun stopOnlyAcceptsPureStopWords() {
+        assertTrue(Voiceprint.isStopOnly("dur")); assertTrue(Voiceprint.isStopOnly("dur dur")); assertTrue(Voiceprint.isStopOnly("yeter")); assertTrue(Voiceprint.isStopOnly("dur yeter"))
+        assertFalse(Voiceprint.isStopOnly("dur diyene kadar kaydır")); assertFalse(Voiceprint.isStopOnly("")); assertFalse(Voiceprint.isStopOnly("[unk] dur")); assertFalse(Voiceprint.isStopOnly("dur dur dur dur"))
+    }
+}

@@ -61,6 +61,7 @@ class ListenService : Service() {
                 val wav = cap.nextUtterance(pause = { Brain.speaking }, cancelled = { !scope.isActive }, onStart = { Brain.live("…") }, maxMs = 15_000)
                 Brain.bubble("idle")
                 if (wav == null) { if (single) break else continue }
+                if (!Offline.gate(wav)) { Brain.live(null); if (single) break else continue }   // başkasının sesi ya da ses kaydı
                 Brain.live("Anlıyorum…")
                 val text = Whisper.transcribe(wav, key)
                 if (text == null) {

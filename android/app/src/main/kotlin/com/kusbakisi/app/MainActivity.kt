@@ -369,7 +369,7 @@ class MainActivity : Activity() {
             val text = withContext(Dispatchers.IO) {
                 try {
                     val wav = cap.nextUtterance(pause = { false }, cancelled = { cancelled || !isActive }, onStart = { Brain.live("…") }, maxMs = 20_000)
-                    if (wav == null) null else { Brain.live("Anlıyorum…"); Whisper.transcribe(wav, Brain.key("groq_key")) }
+                    if (wav == null || !Offline.gate(wav)) null else { Brain.live("Anlıyorum…"); Whisper.transcribe(wav, Brain.key("groq_key")) }
                 } finally { cap.release() }
             }
             setListening(false); live.visibility = View.GONE

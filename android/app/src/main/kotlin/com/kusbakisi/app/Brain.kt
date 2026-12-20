@@ -60,6 +60,7 @@ object Brain {
                 })
             }
         }
+        Offline.init(ctx); Offline.onStop = { hardStop() }
         val claude = ClaudeChat({ key("claude_key") })
         controller = Controller(router, PhonePlatform(app, router), PrefsNotes(app), scope, ::ask, ::say,
             speak = ::speak, usage = PrefsUsage(app), workflows = PrefsWorkflows(app),
@@ -96,6 +97,7 @@ object Brain {
         pendingConfirm?.takeIf { it.isActive }?.let { d -> Speech.yesNo(t)?.let { post(true, t); d.complete(it); return@post } }
         if (!router.isStop(t) && echo.isEcho(t, System.currentTimeMillis())) return@post
         beep()
+        if (voiceCommand(t)) { post(true, t); return@post }
         send(t)
     }
 
@@ -104,6 +106,29 @@ object Brain {
 
     /** Her şeyi durdur (yüzen düğmeye uzun basma, bildirim, DUR). */
     fun stopAll() = ui.post { send("dur") }
+
+    /** Çevrimdışı "dur" algılandı: sessizce her şeyi durdur (konuşma yok: kendi sesimizden tekrar tetiklenmesin). */
+    fun hardStop() = ui.post { controller.stop(); current?.cancel(); stopSpeaking(); note("(\"dur\" duydum, durdum.)"); bubble("idle") }
+
+    /** Ses ayarı komutları (sesimi öğren / sadece beni dinle / herkesi dinle / sesimi unut). */
+    private fun voiceCommand(t: String): Boolean {
+        val n = com.kusbakisi.core.Text.normalize(t)
+        when {
+            n in setOf("sesimi öğren", "sesimi kaydet", "sesimi tanı", "sesimi tanımayı öğren") -> {
+                if (!Offline.ready) { say(Offline.status); return true }
+                Offline.startEnroll(); say("Tamam. Normal sesinle, her biri birkaç saniye süren üç ayrı cümle söyle. Bunları komut olarak yapmam."); return true
+            }
+            n in setOf("sadece benim sesimi dinle", "yalnızca benim sesimi dinle", "sadece beni dinle", "yalnızca beni dinle") -> {
+                if (Offline.enrolled == null) say("Önce \"sesimi öğren\" de.") else { Offline.speakerLock = true; say("Tamam, yalnızca senin sesini dinlerim. Seni tanımazsa \"sesimi gevşet\" de.") }
+                return true
+            }
+            n in setOf("herkesi dinle", "herkesin sesini dinle", "sesi kilidini kapat") -> { Offline.speakerLock = false; say("Tamam, herkesi dinlerim."); return true }
+            n in setOf("sesimi gevşet", "beni tanımıyor") -> { Offline.setStrictness(com.kusbakisi.core.Voiceprint.LOOSE); say("Ses doğrulamayı gevşettim."); return true }
+            n in setOf("sesimi sıkılaştır", "başkalarını da dinliyor") -> { Offline.setStrictness(com.kusbakisi.core.Voiceprint.TIGHT); say("Ses doğrulamayı sıkılaştırdım."); return true }
+            n in setOf("sesimi unut", "ses kaydımı sil") -> { Offline.clearVoice(); say("Ses kaydın silindi."); return true }
+        }
+        return false
+    }
 
     /** Kuş düğmesi / erişilebilirlik kısayolu: tek seferlik dinle. */
     fun pushToTalk(ctx: Context) {
