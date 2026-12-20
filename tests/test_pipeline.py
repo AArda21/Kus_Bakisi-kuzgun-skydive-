@@ -449,3 +449,40 @@ async def test_sensitive_request_never_reaches_model():
     p, planner, d = mk()
     r = await p.handle_text("şifrem abc bunu kutuya yaz", yes)
     assert not planner.calls and not d.ran and "abc" not in repr(r)
+
+
+@pytest.mark.parametrize("request_text", ["özetle", "bu sayfayı oku", "sayfada başlığı bul",
+                                           "buradaki bilgileri özetler misin", "bunu okur musun"])
+@pytest.mark.parametrize("action", [Command("click", "Gönder"), Command("type_native", "metin"),
+                                    Command("key", "enter"), Command("open", "https://a.com")])
+async def test_read_only_is_a_capability_limit(request_text, action):
+    p, planner, disp = mk(FakePlanner([[Command("read")], [action, Command("click_name", "Aç")]]))
+    calls = []
+
+    async def confirm(reason):
+        calls.append(reason)
+        return True
+
+    report = await p.handle_text(request_text, confirm)
+    assert disp.ran == [Command("read")] and not calls
+    assert "Salt okuma" in report.message and planner.calls == 2
+
+
+async def test_visual_read_only_denies_before_execution():
+    p, v = look_pipe([[Command("click_at", "1 2")]])
+    r = await p.handle_text("ekrandaki yazıyı oku", yes)
+    assert v.calls == 1 and p.dispatcher.ran == [Command("list_controls")]
+    assert "Salt okuma" in r.message
+
+
+async def test_read_only_answer_is_terminal_text():
+    p, _, d = mk(FakePlanner([[Command("read")], [Command("answer", "İlk başlık: Duyurular"),
+                                                  Command("key", "enter")]]))
+    r = await p.handle_text("sayfadaki başlığı bul", yes)
+    assert r.message == "İlk başlık: Duyurular" and d.ran == [Command("read")]
+
+
+async def test_read_only_never_reuses_mutating_router_chain():
+    p, _, d = mk(FakePlanner([[Command("done")]]))
+    await p.handle_text("şunu bul, sil düğmesine bas", yes)
+    assert not d.ran

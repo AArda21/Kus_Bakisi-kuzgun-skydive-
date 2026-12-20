@@ -61,3 +61,10 @@ def test_virtual_screen_uses_physical_origin_without_rescaling():
     assert shot.desktop(Command("drag", "100 100 2000 400")) == Command("drag", "-1820 -220 80 80")
     assert shot.desktop(Command("scroll", "up")) == Command("scroll", "up")
     assert shot.desktop(Command("click_at", "4480 100")) is None
+
+
+async def test_unknown_training_policy_is_not_opt_in():
+    unknown = Rec("unknown", None)
+    v = VisionFallback(ProviderChain([unknown]), enabled=True)
+    assert await v.suggest("oku", b"png", extra="ekran") == []
+    assert unknown.calls == 0

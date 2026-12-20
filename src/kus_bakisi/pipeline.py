@@ -8,7 +8,7 @@ from typing import Awaitable, Callable, Literal
 from .commands import Command, format_command
 from .executors import StepResult
 from .providers import AllProvidersFailed, ProviderError
-from .router import is_noise, is_stop_word
+from .router import is_noise, is_read_only, is_stop_word
 from .safety import check, secret_reason
 from .textnorm import normalize
 from .vision import ScreenCapture
@@ -116,7 +116,15 @@ class Pipeline:
         return RunReport(steps, source, stopped, message)
 
     async def _execute(self, text, confirm, steps, notes):
+        self._read_only = is_read_only(text)
         cmds = self.router(text)
+        if self._read_only:
+            # Açıkça dikte edilen metin içindeki "oku" vb. yeni bir istek değildir.
+            if cmds and cmds[-1].verb in {"notepad_write", "type_native", "clipboard_set"} and all(
+                    c.verb in {"launch", "type_native", "notepad_write", "clipboard_set"} for c in cmds):
+                self._read_only = False
+            else:
+                cmds = None
         if cmds is not None:
             source = "router"
             outcome = "ok"
@@ -124,7 +132,7 @@ class Pipeline:
                 outcome = await self._step(c, confirm, steps, notes)
                 if outcome != "ok":
                     break
-        elif len(normalize(text).split()) < 2:
+        elif not self._read_only and len(normalize(text).split()) < 2:
             return "none", "noise"
         else:
             source = "planner"
@@ -137,6 +145,17 @@ class Pipeline:
         if len(steps) >= MAX_STEPS and cmd.verb != "done":
             notes.append(f"Adım sınırına ({MAX_STEPS}) ulaşıldı.")
             return "limit"
+        if self._read_only and cmd.verb not in {"read", "list_controls", "look", "answer", "done"}:
+            notes.append("Salt okuma modunda bu işleme izin verilmedi.")
+            steps.append((Command(cmd.verb), StepResult(False, "salt okuma")))
+            return "denied"
+        if cmd.verb == "answer":
+            answer = " ".join(cmd.arg.split())[:500]
+            if not self._read_only or not answer or secret_reason(answer):
+                notes.append("Yanıt gösterilemedi.")
+                return "denied"
+            notes.append(answer)
+            return "done"
         d = check(cmd)
         pre = getattr(self.dispatcher, "preflight", None)
         initial = None
@@ -236,7 +255,7 @@ class Pipeline:
                     return "stopped"
                 extra = "\n".join(filter(None, [view, feedback]))
                 try:
-                    cmds = await self.vision.suggest(self._task, png, **({"extra": extra} if extra else {}))
+                    cmds = await self.vision.suggest(self._task, png, extra=extra)
                 except Exception:
                     cmds = []
             if self._stop.is_set():

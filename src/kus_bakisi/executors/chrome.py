@@ -26,8 +26,8 @@ READ_JS = """() => {
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
   const items = [];
   for (const e of document.querySelectorAll('a,button,input,textarea,select,[role=button],[role=link]')) {
-    if (!vis(e)) continue;
-    const t = (e.innerText || e.value || e.placeholder || e.getAttribute('aria-label') || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
+    if (!vis(e) || e.type === "password") continue;
+    const t = (e.innerText || e.placeholder || e.getAttribute('aria-label') || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
     if (t) items.push(e.tagName.toLowerCase() + (e.type ? ':' + e.type : '') + ' | ' + t);
     if (items.length >= 40) break;
   }

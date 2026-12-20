@@ -48,6 +48,16 @@ _LEAD = re.compile(r"^(?:(?:lütfen|sonra|ve|ardından|daha sonra|son olarak)\s+
 _STOP = {"dur", "iptal", "bırak", "stop", "vazgeç", "durdur"}
 
 
+_READ_REQUEST = re.compile(
+    r"\b(?:özetle(?:r|yin|sene|yebilir)?|oku(?:r|yun|sana|yabilir)?|bul(?:ur|un|sana|abilir)?|özetini çıkar)\b"
+)
+
+
+def is_read_only(text: str) -> bool:
+    """Bu karar yalnızca ilk kullanıcı cümlesinden verilir."""
+    return bool(_READ_REQUEST.search(normalize(text)))
+
+
 def is_stop_word(text: str) -> bool:
     toks = normalize(text).split()
     return any(t in _STOP for t in toks) and all(t in _STOP | {"lütfen", "artık", "hemen", "et"} for t in toks)

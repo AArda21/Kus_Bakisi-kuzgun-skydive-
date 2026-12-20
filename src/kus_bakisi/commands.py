@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 VERBS = frozenset({
-    "open", "search", "click", "click_nth", "type", "key", "launch",
+    "answer", "open", "search", "click", "click_nth", "type", "key", "launch",
     "switch_tab", "close_tab", "scroll", "wait", "done", "read", "spotify",
     "mouse_move", "click_at", "double_click_at", "right_click_at", "type_native", "click_name",
     "uia", "notepad_write", "window_move", "window_resize", "window_close",

@@ -153,3 +153,10 @@ async def test_failure_detail_not_sent_to_training_provider(tmp_path):
         [c async for c in planner.plan("devam et lütfen", ScreenState([], []), failure="click Gizli Düğme: sayfa metni")]
         assert ("Gizli Düğme" in p.user) is (not trains) and ("sayfa metni" in p.user) is (not trains)
         assert "click" in p.user
+
+
+async def test_read_only_prompt_and_answer_not_cached(tmp_path):
+    p, pl = mk(tmp_path, ["answer Kısa özet\n"])
+    out = [c async for c in pl.plan("özetle", ScreenState())]
+    assert out == [Command("answer", "Kısa özet")]
+    assert PlanCache(tmp_path / "c.json").get("özetle|") is None

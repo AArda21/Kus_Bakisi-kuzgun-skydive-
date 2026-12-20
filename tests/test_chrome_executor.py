@@ -304,3 +304,8 @@ async def test_voice_youtube_second_video_without_planner():
 
 async def existing(page):
     return page
+
+
+def test_read_script_ignores_field_values():
+    from kus_bakisi.executors.chrome import READ_JS
+    assert "e.value" not in READ_JS and "password" in READ_JS
