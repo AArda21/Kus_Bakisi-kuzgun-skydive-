@@ -5,6 +5,7 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Literal
 
+from .recovery import BLOCKING, MESSAGES as RECOVERY_MESSAGES, classify, recovery_for, security_dialog_open
 from .verify import expectation, met
 from .summary import GENERIC as GENERIC_MESSAGES, summarize
 from .trace import is_loop
@@ -632,6 +633,7 @@ class Pipeline:
         replanned = False
         verified = False
         expect_fail = 0
+        recovered: set[tuple[str, str]] = set()
         expect_msg: str | None = None
         limit = rounds_for(text)
         for _ in range(limit):
@@ -642,6 +644,9 @@ class Pipeline:
             try:
                 async for cmd in gen:
                     received = True
+                    if cmd.verb != "done" and security_dialog_open(self.watcher.snapshot()):
+                        notes.append(RECOVERY_MESSAGES["dialog"])   # UAC/güvenlik penceresine asla dokunma
+                        return "failed"
                     outcome = await self._step(cmd, confirm, steps, notes)
                     if outcome == "done" and cmd.verb == "done" and not verified and not self._read_only and steps:
                         break   # bitti denildi: aşağıda ekrandan kontrol edilecek
@@ -650,6 +655,23 @@ class Pipeline:
                     if outcome == "failed" and cmd.verb in {"done", "look"}:
                         return "failed"   # ekran turu başarısızsa aynı işi yeniden planlayıp tekrar döndürme
                     res = steps[-1][1]
+                    if outcome == "failed":
+                        cls = classify(res.detail)
+                        if cls in BLOCKING:
+                            notes.pop()
+                            notes.append(RECOVERY_MESSAGES[cls])
+                            return "failed"
+                        key = (cmd.verb, cmd.arg)
+                        fix = recovery_for(cmd, cls) if res.retryable and key not in recovered and check(cmd).action == "allow" else []
+                        if fix:
+                            recovered.add(key)
+                            notes.pop()
+                            for rc in fix:
+                                await self._step(rc, confirm, steps, notes)
+                            outcome = await self._step(cmd, confirm, steps, notes)
+                            if outcome not in ("ok", "failed"):
+                                return outcome
+                            res = steps[-1][1]
                     if outcome == "failed":
                         restart = f"{format_command(cmd)}: {res.detail}"
                         notes.pop()
