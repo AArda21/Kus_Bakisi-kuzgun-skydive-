@@ -10,6 +10,10 @@ import android.net.Uri
 import android.provider.Settings
 import android.view.KeyEvent
 import com.kusbakisi.core.Command
+import com.kusbakisi.core.Apps
+import com.kusbakisi.core.ScreenPort
+import com.kusbakisi.core.Frame
+import com.kusbakisi.core.Item
 import com.kusbakisi.core.Platform
 import com.kusbakisi.core.Router
 import com.kusbakisi.core.StepResult
@@ -18,12 +22,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-class PhonePlatform(private val ctx: Context, private val router: Router) : Platform {
+class PhonePlatform(private val ctx: Context, private val router: Router) : Platform, ScreenPort {
+    override fun snapshot() = KusService.instance?.tree?.snapshot()
+    override fun perform(expected: Frame, item: Item, text: String?) =
+        KusService.instance?.tree?.perform(expected, item, text) == true
+    override fun showLocal(text: String) { KusService.instance?.showLocal(text) }
+
     private val audio get() = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val noService = StepResult(false, "Erişilebilirlik servisi kapalı: Ayarlar > Erişilebilirlik > Kuş Bakışı'nı aç")
 
     override suspend fun run(cmd: Command): StepResult = withContext(Dispatchers.Main) {
-        try { dispatch(cmd) } catch (e: Exception) { StepResult(false, "Hata: ${e.javaClass.simpleName}") }
+        try { dispatch(cmd) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { StepResult(false, "Hata: ${e.javaClass.simpleName}") }
     }
 
     private suspend fun dispatch(cmd: Command): StepResult {
@@ -49,8 +58,6 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
                     } catch (e: Exception) { StepResult(false, "Yapılamadı") }
                 } else if (KusService.instance == null && a != "home") noService else StepResult(ok, if (ok) "" else "Yapılamadı")
             }
-            "click_text" -> KusService.instance?.let { StepResult(it.clickText(a), "'$a' yazılı öğe ekranda bulunamadı") } ?: noService
-            "type" -> KusService.instance?.let { s -> s.typeText(a)?.let { StepResult(false, it) } ?: StepResult(true) } ?: noService
             "notify" -> { notify(a); StepResult(true) }
             else -> StepResult(false, "Desteklenmeyen komut: ${cmd.verb}")
         }
@@ -72,11 +79,13 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
         val pm = ctx.packageManager
         val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = pm.queryIntentActivities(main, 0).map { it to Text.fold(it.loadLabel(pm).toString()) }
-        val hit = apps.firstOrNull { it.second == want }
-            ?: apps.firstOrNull { it.second.startsWith(want) }
-            ?: apps.firstOrNull { it.second.contains(want) }
+        val expected = Apps.packages[want]
+        val hit = apps.singleOrNull { (candidate, label) ->
+            if (expected == null) label == want else candidate.activityInfo.packageName == expected
+        }
         if (hit != null) {
             val ai = hit.first.activityInfo
+            if (Apps.blocked(ai.packageName)) return StepResult(false, "Uygulama engellendi.")
             start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(ai.packageName, ai.name))
             return StepResult(true)
         }

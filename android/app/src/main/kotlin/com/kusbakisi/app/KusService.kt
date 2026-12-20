@@ -3,10 +3,11 @@ package com.kusbakisi.app
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
-import android.os.Bundle
+import android.graphics.PixelFormat
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.TextView
 import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityNodeInfo
-import com.kusbakisi.core.Text
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -19,8 +20,8 @@ class KusService : AccessibilityService() {
     override fun onServiceConnected() { instance = this }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
-    override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; return super.onUnbind(intent) }
-    override fun onDestroy() { instance = null; super.onDestroy() }
+    override fun onUnbind(intent: android.content.Intent?): Boolean { clearReading(); instance = null; return super.onUnbind(intent) }
+    override fun onDestroy() { clearReading(); instance = null; super.onDestroy() }
 
     fun global(name: String): Boolean = when (name) {
         "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
@@ -55,37 +56,29 @@ class KusService : AccessibilityService() {
         return ok && (withTimeoutOrNull(2000) { done.await() } ?: false)
     }
 
-    private fun isPassword(n: AccessibilityNodeInfo) = n.isPassword
+    internal val tree by lazy { LocalTree(this) }
+    private var reading: TextView? = null
 
-    private fun labelOf(n: AccessibilityNodeInfo): String =
-        listOfNotNull(n.text?.toString(), n.contentDescription?.toString()).joinToString(" ")
-
-    private fun visit(n: AccessibilityNodeInfo?, out: MutableList<AccessibilityNodeInfo>) {
-        if (n == null || !n.isVisibleToUser) return
-        out += n
-        for (i in 0 until n.childCount) visit(n.getChild(i), out)
+    fun clearReading() {
+        reading?.let { view -> runCatching { getSystemService(WindowManager::class.java).removeView(view) } }
+        reading = null
     }
 
-    /** Yazısı (büyük/küçük harf ve Türkçe karakter farkı gözetmeden) eşleşen öğeye tıklar. */
-    fun clickText(label: String): Boolean {
-        val root = rootInActiveWindow ?: return false
-        val all = mutableListOf<AccessibilityNodeInfo>()
-        visit(root, all)
-        val want = Text.fold(label)
-        val candidates = all.filter { !isPassword(it) && labelOf(it).isNotBlank() }
-        val node = candidates.firstOrNull { Text.fold(labelOf(it)) == want }
-            ?: candidates.firstOrNull { Text.fold(labelOf(it)).contains(want) } ?: return false
-        var cur: AccessibilityNodeInfo? = node
-        while (cur != null && !cur.isClickable) cur = cur.parent
-        return (cur ?: node).performAction(AccessibilityNodeInfo.ACTION_CLICK)
-    }
-
-    /** Odaktaki yazı alanının sonuna ekler. Parola alanı ise reddeder. */
-    fun typeText(text: String): String? {
-        val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return "Odakta yazı alanı yok"
-        if (isPassword(node)) return "Parola alanına yazılmaz"
-        val existing = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
-        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, existing + text) }
-        return if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) null else "Yazılamadı"
+    fun showLocal(text: String) {
+        clearReading()
+        val panel = TextView(this).apply {
+            this.text = text
+            textSize = 18f
+            setTextColor(android.graphics.Color.WHITE)
+            setBackgroundColor(0xF0202425.toInt())
+            setPadding(32, 24, 32, 24)
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+        val params = WindowManager.LayoutParams(-1, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_SECURE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP }
+        getSystemService(WindowManager::class.java).addView(panel, params)
+        reading = panel
+        panel.postDelayed({ if (reading === panel) clearReading() }, 9_000)
     }
 }
