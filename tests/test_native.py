@@ -482,3 +482,26 @@ async def test_corner_probe_failure_stops_before_dispatch():
     p = Pipeline(route, None, Dispatcher(Rec(), Rec(), native=NativeExecutor(b)), FW())
     report = await p.handle_text("tıkla", yes)
     assert report.stopped and not b.calls
+
+
+@pytest.mark.parametrize("cmd", [
+    Command("click_at", "200 100"), Command("click_name", "Devam"), Command("drag", "200 100 350 150"),
+    Command("right_click_at", "200 100"), Command("double_click_at", "200 100"),
+])
+async def test_pointer_drift_after_move_cancels_action(cmd):
+    b = Desktop()
+    b.controls["Devam"] = (200, 100)
+    b.element_at = lambda x, y: ElementInfo("Gönder" if x == 500 else "Devam", False, "Button")
+
+    def drift(x, y, duration):
+        b.pos = (500, 100)
+
+    b.move = drift
+    p = Pipeline(lambda _: [cmd], None, Dispatcher(Rec(), Rec(), native=NativeExecutor(b)), FW())
+
+    async def refuse(_):
+        return False
+
+    r = await p.handle_text("devam et", refuse)
+    assert not b.calls and r.status == "failed"
+    assert len(r.steps) == 1 and not r.steps[0][1].retryable

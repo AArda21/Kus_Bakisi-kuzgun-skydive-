@@ -159,11 +159,14 @@ class NativeExecutor:
         window = self.b.window_info() if hasattr(self.b, "window_info") else None
         return window, tuple((pt, self.b.element_at(*pt) if pt else None) for pt in points)
 
-    def _changed(self, cmd):
+    def _changed(self, cmd: Command, expected: tuple[int, int]) -> bool:
         approved, self._pointer = self._pointer, None
-        if approved is None or approved[0] != cmd:
-            return False
-        return approved[1] != self._target(cmd)
+        changed = approved is not None and (approved[0] != cmd or approved[1] != self._target(cmd))
+        # UIA sorgusu sırasında imleç de taşınabilir. Son konum amaçlanan pikselle aynı olmalı.
+        actual = self.b.position()
+        if in_corner(actual, self.monitors()):
+            raise FailSafeAbort()
+        return changed or actual != expected
 
     def _go(self, x: int, y: int) -> None:
         px, py = self.b.position()
@@ -191,7 +194,7 @@ class NativeExecutor:
                 return StepResult(False, f"geçersiz ya da ekran dışı koordinat: {arg}")
             if arg.strip() != "here":
                 self._go(*pt)
-            if v != "mouse_move" and self._changed(cmd):
+            if v != "mouse_move" and self._changed(cmd, pt):
                 return StepResult(False, "hedef değişti", retryable=False)
             checkpoint()
             if v == "click_at":
@@ -209,7 +212,7 @@ class NativeExecutor:
             if p1 is None or p2 is None:
                 return StepResult(False, f"ekran dışı koordinat: {arg}")
             self._go(*p1)
-            if self._changed(cmd):
+            if self._changed(cmd, p1):
                 return StepResult(False, "hedef değişti", retryable=False)
             checkpoint()
             self.b.drag(*p1, *p2, move_duration(((p2[0] - p1[0]) ** 2 + (p2[1] - p1[1]) ** 2) ** 0.5) + 0.1)
@@ -242,7 +245,7 @@ class NativeExecutor:
             if pt is None:
                 return StepResult(False, f"'{arg}' bulunamadı")
             self._go(*pt)
-            if self._changed(cmd):
+            if self._changed(cmd, pt):
                 return StepResult(False, "hedef değişti", retryable=False)
             checkpoint()
             self.b.click("left", 1)
