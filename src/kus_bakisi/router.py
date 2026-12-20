@@ -1,11 +1,14 @@
 """Modelsiz yönlendirici: Türkçe cümleyi komut listesine çevirir."""
 from __future__ import annotations
 
+import ast
+import operator
 import re
 from datetime import datetime
 from urllib.parse import quote
 
 from .commands import Command
+from .safety import secret_reason
 from .shortcuts import PHRASES
 from .textnorm import normalize, safety_text, tr_lower
 
@@ -37,6 +40,9 @@ SITES = {
     "drive": "https://drive.google.com",
     "takvim": "https://calendar.google.com",
     "çeviri": "https://translate.google.com",
+    "e okul": "https://e-okul.meb.gov.tr",
+    "eokul": "https://e-okul.meb.gov.tr",
+    "mebbis": "https://mebbis.meb.gov.tr",
 }
 SITE_SEARCH = {
     "youtube": "https://www.youtube.com/results?search_query={q}",
@@ -114,6 +120,51 @@ _ASK = re.compile(r"^(claude|chat ?gpt|gpt)\s*['’]?\s*(?:a|e|ye|ya)\s+(?:şunu
 _ASK_SEL = re.compile(r"^(?:seçili (?:yazıyı|metni)|seçtiğim (?:yazıyı|metni))\s+(claude|chat ?gpt|gpt)\s*['’]?\s*(?:a|e|ye|ya)\s+(?:gönder|sor)$", re.I)
 _ASK_PAGE = re.compile(r"^(?:bu sayfayı|sayfayı)\s+(claude|chat ?gpt|gpt)\s*['’]?\s*(?:a|e|ye|ya)\s+(?:özetlet|özetlet|sor|gönder)$", re.I)
 _now = datetime.now
+_DAYS = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
+_MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]
+_MATH_WORDS = {"artı": "+", "eksi": "-", "çarpı": "*", "kere": "*", "bölü": "/", "üssü": "**"}
+_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Pow: operator.pow}
+_CALC_TAIL = re.compile(r"\s+(?:kaç eder|kaçtır|kaç yapar|eşittir|kaç)\s*\??$", re.I)
+_LANGS = {"ingilizce": "en", "almanca": "de", "fransızca": "fr", "arapça": "ar", "türkçe": "tr", "ispanyolca": "es", "rusça": "ru"}
+_TRANSLATE = re.compile(r"^['\"‘“]?(.+?)['\"’”]?(?:['’]?(?:yı|yi|yu|yü|ı|i|u|ü))?\s+(ingilizce|almanca|fransızca|arapça|türkçe|ispanyolca|rusça)\w*\s+çevir$", re.I | re.S)
+_DIRECTIONS = re.compile(r"^(.+?)\s+(?:yol tarifi|rota)(?: al| göster| ver)?$")
+_SEARCH_TAILS = ("hava durumu", "namaz vakitleri", "namaz vakti")
+_SEARCH_FIXED = {"dolar kuru", "euro kuru", "altın fiyatları", "gram altın", "maç sonuçları", "puan durumu", "döviz kurları"}
+
+
+def _calc(text: str) -> str | None:
+    body = _CALC_TAIL.sub("", text.strip().lower())
+    for w, o in _MATH_WORDS.items():
+        body = re.sub(rf"\b{w}\b", f" {o} ", body)
+    body = re.sub(r"(?<=\d),(?=\d)", ".", body).replace("x", " * ") if re.fullmatch(r"[\d\s.,+\-*/()x]+", body) else body
+    if not re.fullmatch(r"[\d\s.+\-*/()]+", body) or not re.search(r"\d\s*(?:\*\*|[+\-*/])\s*\(?\s*\d", body):
+        return None
+    shown = " ".join(body.replace("**", "^").split())
+
+    def ev(n):
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool):
+            return n.value
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.USub, ast.UAdd)):
+            return -ev(n.operand) if isinstance(n.op, ast.USub) else ev(n.operand)
+        if isinstance(n, ast.BinOp) and type(n.op) in _OPS:
+            a, b = ev(n.left), ev(n.right)
+            if isinstance(n.op, ast.Pow) and (abs(b) > 100 or abs(a) > 1e6):
+                raise OverflowError
+            return _OPS[type(n.op)](a, b)
+        raise ValueError
+
+    try:
+        res = ev(ast.parse(body.strip(), mode="eval").body)
+    except ZeroDivisionError:
+        return "Sıfıra bölünemez"
+    except OverflowError:
+        return "Sayı çok büyük"
+    except (ValueError, SyntaxError, RecursionError):
+        return None
+    if abs(res) > 1e15:
+        return "Sayı çok büyük"
+    out = str(int(res)) if res == int(res) else str(round(res, 4)).replace(".", ",")
+    return f"{shown} = {out}"
 _CLOCK = re.compile(r"^(?:saat )?(\d{1,2})[:.](\d{2})\s*(?:'|’)?\s*(?:de|da|te|ta)?\s+(?:bana |beni )?(?:hatırlat|uyar)(?:\s*[:,]\s*(.+))?$", re.I | re.S)
 _NOTE_ADD = re.compile(r"^(?:nota ekle|not al|not ekle|not düş)\s*[:,]\s*(.+)$", re.I | re.S)
 _SP_PLAY = re.compile(r"^spotify (?:da )?(.+) çal$")
@@ -351,6 +402,28 @@ def route(text: str) -> list[Command] | None:
         if am:
             who = "claude" if am.group(1).lower() == "claude" else "chatgpt"
             return [Command("ask", f"{who} {tail or am.group(2).strip()}")]
+    low = normalize(text)
+    if low in {"saat kaç", "saat kaç oldu", "şu an saat kaç"}:
+        return [Command("say", f"Saat {_now():%H:%M}")]
+    if low in {"bugün günlerden ne", "bugünün tarihi ne", "bugün ayın kaçı", "tarih ne", "bugün günlerden ne"}:
+        n = _now()
+        return [Command("say", f"Bugün {n.day} {_MONTHS[n.month - 1]} {n.year} {_DAYS[n.weekday()]}")]
+    if low in {"pomodoro başlat", "25 dakika odaklan", "odaklanmaya başla", "pomodoro"}:
+        return [Command("later", "1500 notify Mola zamanı, 5 dakika dinlen"), Command("later", "1800 notify Mola bitti, çalışmaya dön")]
+    calc = _calc(text)
+    if calc:
+        return [Command("say", calc)]
+    tr = _TRANSLATE.match(text.strip())
+    if tr:
+        body = tr.group(1).strip()
+        if secret_reason(body) or len(body) > 300:
+            return None
+        return [Command("open", f"https://translate.google.com/?sl=auto&tl={_LANGS[tr.group(2).lower()]}&text={quote(body)}&op=translate")]
+    if low in _SEARCH_FIXED or any(low.endswith(t) and len(low) <= 60 for t in _SEARCH_TAILS):
+        return [Command("search", low)]
+    dm = _DIRECTIONS.match(low)
+    if dm and len(dm.group(1)) <= 80:
+        return [Command("open", f"https://www.google.com/maps/dir/?api=1&destination={quote(dm.group(1))}")]
     cm = _CLOCK.match(text.strip())
     if cm and int(cm.group(1)) < 24 and int(cm.group(2)) < 60:
         now = _now()

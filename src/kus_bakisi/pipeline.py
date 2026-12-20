@@ -312,6 +312,12 @@ class Pipeline:
         self._emit("working", action_name(cmd) if private else format_command(cmd))
         if cmd.verb == "look":
             return await self._look(confirm, steps, notes)
+        if cmd.verb == "say":
+            if check(cmd).action == "deny":
+                return "denied"
+            notes.append(cmd.arg)
+            steps.append((cmd, StepResult(True)))
+            return "ok"
         if cmd.verb in {"note_add", "note_list"}:
             return self._note_step(cmd, steps, notes)
         if cmd.verb in {"later", "notify", "timers_cancel"}:

@@ -69,6 +69,12 @@ Tırnaksız “yaz …” ifadesinden sonra cümlenin geri kalanı dikte kabul e
 - Notlar: "nota ekle: süt al", "notlarımı oku" (yerelde notlar.json; kart/kimlik/parola içeren not kaydedilmez).
 - Ekran görüntüsü: "ekran görüntüsü al" (Win+PrintScreen; yerelde Resimler\Ekran Görüntüleri'ne kaydolur, hiçbir yere gönderilmez).
 
+- Hızlı yanıtlar (modelsiz, yerelde): "saat kaç", "bugün günlerden ne", hesap ("5 çarpı 3 kaç eder", "(3+4)*2", "2 üssü 10").
+- Pomodoro: "25 dakika odaklan" / "pomodoro başlat" (25 dk sonra mola uyarısı, 30. dk'da dönüş uyarısı; "Dur" iptal eder).
+- Çeviri: "merhaba dünya ingilizceye çevir" (Google Çeviri'yi açar; metin Google'a gider, kart/kimlik içeren metin açılmaz).
+- Arama kısayolları: "fatsa hava durumu", "namaz vakitleri", "dolar kuru", "puan durumu"; "fatsa yol tarifi" (Haritalar).
+- Okul siteleri: "e-okul aç", "mebbis aç" (yalnızca sayfayı açar, giriş yapılmaz).
+
 > Bunların hepsi yalnızca sahte nesnelerle test edildi; Windows/gerçek siteler okulda denenmeli.
 
 ## Sınırlar ve gizlilik

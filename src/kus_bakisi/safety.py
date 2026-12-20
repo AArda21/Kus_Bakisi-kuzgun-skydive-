@@ -134,6 +134,9 @@ def check(cmd: Command) -> Decision:
                 return Decision("deny", reason)
         what = {"@secili": "seçili metin", "@sayfa": "bu sayfanın içeriği"}.get(text, "yazdığın metin")
         return Decision("confirm", f"{what} {'Claude' if who == 'claude' else 'ChatGPT'} sohbetine gönderilecek")
+    elif cmd.verb == "say":
+        if len(arg) > 500:
+            return Decision("deny", "yanıt çok uzun")
     elif cmd.verb == "note_add":
         if not arg.strip() or len(arg) > 300 or secret_reason(arg):
             return Decision("deny", "not boş, çok uzun ya da hassas içerik taşıyor")
