@@ -74,7 +74,7 @@ class KusApp : Application() {
             "nav" -> "Gezinme komutu iletildi."
             "media", "volume" -> "Ses komutu iletildi."
             "type" -> "Yazı alanını güncelledim."
-            "pick", "click_text", "settings" -> "Düğmeye bastım."
+            "pick", "click_text", "settings", "choose", "zone" -> "Düğmeye bastım."
             "send_message", "ask_app" -> "Gönder düğmesine bastım."
             "app_action" -> if (last.arg.endsWith(" read")) null else "Uygulama komutu iletildi."
             else -> null

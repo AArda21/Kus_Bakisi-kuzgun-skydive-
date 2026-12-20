@@ -95,6 +95,7 @@ internal class LocalTree(private val service: KusService) {
         }
         visit(root, "0", null, 0)
         val nodes = mutableMapOf<String, Node>()
+        val display = service.resources.displayMetrics
         val items = entries.mapNotNull { entry ->
             val label = entry.labels.joinToString(" ")
             val ids = entry.ids.joinToString(" ")
@@ -102,7 +103,18 @@ internal class LocalTree(private val service: KusService) {
             val clickable = entry.node.isClickable && !entry.editable
             val kind = NodeKind.classify(pkg, ids, label, clickable)
             nodes[entry.key] = entry.node
-            Item(entry.key, label, clickable, entry.focused, entry.editable, kind, ids, entry.draft)
+            val bounds = Rect().also(entry.node::getBoundsInScreen)
+            val x = bounds.exactCenterX() / display.widthPixels
+            val y = bounds.exactCenterY() / display.heightPixels
+            val zone = when {
+                x < 0.4f && y < 0.4f -> "sol ust"
+                x > 0.6f && y < 0.4f -> "sag ust"
+                x < 0.4f && y > 0.6f -> "sol alt"
+                x > 0.6f && y > 0.6f -> "sag alt"
+                x in 0.4f..0.6f && y in 0.4f..0.6f -> "orta"
+                else -> ""
+            }
+            Item(entry.key, label, clickable, entry.focused, entry.editable, kind, ids, entry.draft, zone)
         }
         return Frame(pkg, root.windowId, items) to nodes
     }

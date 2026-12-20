@@ -103,6 +103,9 @@ object Safety {
             }
             "read" -> if (a in setOf("screen", "message")) allow() else deny("okuma türü geçersiz")
             "settings" -> Decision(Action.CONFIRM, "Uygulama ayarları açılacak")
+            "choices" -> if (a.isEmpty()) allow() else deny("liste geçersiz")
+            "choose" -> if (a.toIntOrNull() in 1..10) allow() else deny("sıra geçersiz")
+            "zone" -> if (a in setOf("sag ust", "sol ust", "sag alt", "sol alt", "orta")) allow() else deny("konum geçersiz")
             "pick" -> if (a == "focus" || Regex("(video|result) ([1-9]|10)").matches(a)) allow() else deny("geçersiz seçim")
             "click_text" -> when {
                 a.isEmpty() || a.length > 60 -> deny("tıklanacak yazı geçersiz")

@@ -93,6 +93,6 @@ class KusService : AccessibilityService() {
         getSystemService(WindowManager::class.java).addView(panel, params)
         reading = panel
         (application as KusApp).speakLocal(text)
-        panel.postDelayed({ if (reading === panel) clearReading() }, 9_000)
+        panel.postDelayed({ if (reading === panel) clearReading() }, 15_000)
     }
 }

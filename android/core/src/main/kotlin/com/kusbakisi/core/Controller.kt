@@ -38,8 +38,10 @@ class Controller(
     private val speak: (String) -> Unit = {},
     private val preferences: LocalPreferences? = null,
     private val queue: TimerQueue? = null,
+    monotonicMs: () -> Long = { System.nanoTime() / 1_000_000 },
     private val completed: (String, List<Command>) -> Unit = { _, _ -> },
 ) {
+    private val choices = ScreenChoices(monotonicMs)
     private val timers = mutableListOf<Job>()
     @Volatile private var generation = 0L
 
@@ -49,6 +51,7 @@ class Controller(
 
     fun stop() {
         generation++
+        choices.invalidate()
         timers.forEach { it.cancel() }
         timers.clear()
         queue?.cancelAll()
@@ -63,6 +66,7 @@ class Controller(
         }
         val ticket = ++generation
         val local = router.route(text)
+        if (local?.singleOrNull()?.verb != "choose") choices.invalidate()
         val mode = local?.singleOrNull()?.takeIf { it.verb == "mode" }
         val planned = if (mode != null) {
             preferences?.mode(mode.arg) ?: run {
@@ -77,7 +81,7 @@ class Controller(
         if (cmds.isNullOrEmpty()) { say("Hangi uygulamada ne yapayım?"); return }
         if (cmds.size > MAX_STEPS) { say("Adım sınırı aşıldı."); return }
         val screen = (platform as? ScreenPort)?.let {
-            ScreenFlow(it, sleep, { reason -> approve(reason, ticket) }) { generation == ticket }
+            ScreenFlow(it, choices, sleep, { reason -> approve(reason, ticket) }) { generation == ticket }
         }
         for (c in cmds) {
             if (local == null && c.verb !in LlmPlanner.VERBS) { say("Yapılamaz. İzin verilmeyen model adımı."); return }

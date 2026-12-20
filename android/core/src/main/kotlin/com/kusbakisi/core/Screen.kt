@@ -4,7 +4,7 @@ package com.kusbakisi.core
 data class Item(
     val key: String, val label: String, val clickable: Boolean = false,
     val focused: Boolean = false, val editable: Boolean = false,
-    val kind: String = "", val risk: String = "", val draft: String = ""
+    val kind: String = "", val risk: String = "", val draft: String = "", val zone: String = ""
 )
 
 data class Frame(val app: String, val window: Int, val items: List<Item>)
@@ -34,6 +34,7 @@ internal object ScreenLanguage {
 
     fun parse(n: String): Command? {
         val s = Text.fold(n)
+        ScreenChoices.parse(s)?.let { return it }
         when (s) {
             "suna tikla", "buna tikla", "suna bas", "bunu sec" -> return Command("pick", "focus")
             "ekranda ne var", "ekrani oku", "ekrani goster", "dugmeleri listele" -> return Command("read", "screen")
@@ -54,6 +55,7 @@ internal object ScreenLanguage {
 /** Yalnız izinli işlemler uygulanır. Bulunamayan hedefi bekler, yapılmış eylemi tekrarlamaz. */
 internal class ScreenFlow(
     private val screen: ScreenPort,
+    private val choices: ScreenChoices,
     private val pause: suspend (Long) -> Unit,
     private val approve: suspend (String) -> Boolean,
     private val active: () -> Boolean
@@ -64,7 +66,7 @@ internal class ScreenFlow(
     private val changed = StepResult(false, "Ekran değişti. İşlem durdu.")
 
     companion object {
-        val verbs = setOf("pick", "read", "settings", "click_text", "type", "app_action", "ask_app", "send_message")
+        val verbs = setOf("choices", "choose", "zone", "pick", "read", "settings", "click_text", "type", "app_action", "ask_app", "send_message")
     }
 
     private suspend fun find(select: (Frame) -> Item?): Pair<Frame, Item>? {
@@ -106,7 +108,16 @@ internal class ScreenFlow(
         if (risk && !approve(purpose + "\nUygulama • " + frame.app + "\nHedef • " + item.label.take(80) + "\nDevam edilsin mi?"))
             return StepResult(false, "Onay verilmedi, durdu.")
         if (!active() || screen.snapshot() != frame) return changed
-        return if (screen.perform(frame, item, text)) StepResult(true) else changed
+        if (!screen.perform(frame, item, text)) return changed
+        if (text != null) {
+            val verified = find { next ->
+                if (next.app != frame.app || next.window != frame.window) null else next.items.singleOrNull {
+                    it.editable && it.key == item.key && it.draft == item.draft + text
+                }
+            }
+            if (verified == null) return StepResult(false, "Yazıyı doğrulayamadım. Tekrar yazmadan durdum.")
+        }
+        return StepResult(true)
     }
 
     private suspend fun read(message: Boolean): StepResult {
@@ -172,12 +183,24 @@ internal class ScreenFlow(
     }
 
     suspend fun run(cmd: Command): StepResult {
+        if (cmd.verb == "choices" || cmd.verb == "choose") {
+            val frame = screen.snapshot() ?: return missing.also { choices.invalidate() }
+            if (!active() || Apps.blocked(frame.app) || expectedApp?.let { it != frame.app } == true) return changed
+            if (cmd.verb == "choices") {
+                val labels = choices.describe(frame) ?: return missing
+                screen.showLocal(labels)
+                return StepResult(true)
+            }
+            val target = choices.consume(frame, cmd.arg.toInt()) ?: return StepResult(false, "Düğmeleri yeniden numarala.")
+            return act(frame to target, cmd)
+        }
         if (cmd.verb in setOf("ask_app", "send_message")) return send(cmd)
         if (cmd.verb == "app_action") return appAction(cmd)
         if (cmd.verb == "read") return read(cmd.arg == "message")
         if (cmd.verb == "settings") return settings()
         val target = find { frame ->
             when (cmd.verb) {
+                "zone" -> frame.buttons().singleOrNull { it.zone == cmd.arg }
                 "type" -> frame.items.singleOrNull { it.editable && it.focused }
                 "click_text" -> frame.button(setOf(Text.fold(cmd.arg)))
                 "pick" -> if (cmd.arg == "focus") frame.buttons().singleOrNull { it.focused }
