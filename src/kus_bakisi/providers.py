@@ -98,6 +98,8 @@ class ProviderChain:
         raise AllProvidersFailed(str(last) if last else "kullanılabilir sağlayıcı yok")
 
 
+GROQ_ALTS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b", "llama-3.1-8b-instant"]
+
 # Model adları sık değişir: ortam değişkeniyle (GROQ_MODEL vb.) değiştirilebilir, okulda doğrula.
 _SPECS = [
     ("groq", "groq_key", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", False),
@@ -115,6 +117,10 @@ def build_chain(settings: Settings, env: Mapping[str, str] | None = None) -> Pro
         key = getattr(settings, attr)
         if key:
             providers.append(OpenAICompatProvider(name, base, key, e.get(f"{name.upper()}_MODEL", model), trains))
+            if name == "groq" and f"{name.upper()}_MODEL" not in e:
+                # Groq hız sınırı modele özeldir: 429'da sıradaki modele geçilir.
+                for alt in GROQ_ALTS:
+                    providers.append(OpenAICompatProvider(name, base, key, alt, trains))
     if settings.ollama_model:
         providers.append(OpenAICompatProvider("ollama", "http://localhost:11434/v1", "ollama",
                                               settings.ollama_model, timeout=30.0))

@@ -11,6 +11,7 @@ from .providers import AllProvidersFailed, ProviderError
 from .router import is_noise, is_read_only, is_stop_word, only_dictated_reads
 from .safety import Decision, check, secret_reason
 from .workflows import parse_workflow_command
+from . import research as rs
 from .textnorm import normalize
 from .vision import ScreenCapture
 
@@ -87,14 +88,14 @@ class RunReport:
 
 class Pipeline:
     def __init__(self, router, planner, dispatcher, watcher, on_event: Callable[[str, str], None] | None = None,
-                 vision=None, screenshot_fn=None, sleep=asyncio.sleep, workflows=None, notes=None, projects=None, relay_fn=None):
+                 vision=None, screenshot_fn=None, sleep=asyncio.sleep, workflows=None, notes=None, projects=None, relay_fn=None, researcher=None):
         self.router, self.planner, self.dispatcher, self.watcher = router, planner, dispatcher, watcher
         self.vision, self.screenshot_fn = vision, screenshot_fn
         self._on_event = on_event
         self._stop = asyncio.Event()
         self._active: asyncio.Task | None = None
         self._sleep, self.workflows, self.notes = sleep, workflows, notes
-        self.projects, self.relay_fn = projects, relay_fn
+        self.projects, self.relay_fn, self.researcher = projects, relay_fn, researcher
         self.timers: dict[int, asyncio.Task] = {}
         self._timer_seq = 0
         self._in_workflow = False
@@ -228,7 +229,13 @@ class Pipeline:
             if wf is not None:
                 return await self._workflow(wf, text, confirm, steps, notes, force_read_only)
         self._read_only = force_read_only or is_read_only(text)
+        if not self._read_only and self.researcher is not None and self.projects is not None:
+            handled = await self._research_flow(text, confirm, steps, notes)
+            if handled is not None:
+                return "router", handled
         cmds = self.router(text)
+        if cmds and not self._read_only and rs.suspicious(cmds) and self.planner is not None:
+            cmds = None   # karışık cümleyi arama/ad sanmış olabilir: planlayıcı anlasın
         if self._read_only and not force_read_only:
             # Açıkça dikte edilen metin içindeki "oku" vb. yeni bir istek değildir.
             if cmds and only_dictated_reads(text) and cmds[-1].verb in {"notepad_write", "type_native", "clipboard_set"} and all(
@@ -253,6 +260,67 @@ class Pipeline:
                 self._task = f"Salt okuma, oku ve yanıtla: {text}"
             outcome = await self._plan(self._task, confirm, steps, notes)
         return source, outcome
+
+    async def _research_flow(self, text: str, confirm: Confirm, steps, notes) -> str | None:
+        """'X hakkında araştır' / 'prompt yaz' ve bunları içeren uzun cümleler. None: bu akış değil."""
+        r, store, n = self.researcher, self.projects, normalize(text)
+        if n in rs.PROMPT_PHRASES:
+            name = store.active or (list(store._p)[-1] if store._p else "")
+            if not name:
+                notes.append("Önce bir proje ya da araştırma gerekli.")
+                return "failed"
+            return await self._prompt_step(name, "", confirm, steps, notes)
+        if "araştır" not in n and "arastir" not in n:
+            return None
+        if not r.ready():
+            notes.append("Araştırma için eğitimde veri kullanmayan bir model (Groq/Cerebras/NVIDIA anahtarı) gerekli.")
+            return "failed"
+        plan = await r.plan(text) if len(n.split()) > 6 else None
+        if plan is None:
+            t = rs.topic(text)
+            if t is None:
+                return None
+            plan = rs.Plan("", t, "", False)
+        name = plan.project or plan.topic
+        if not store.set_active(name):
+            notes.append("Proje adı geçersiz.")
+            return "failed"
+        name = store.active
+        self._emit("working", f"araştırma: {plan.topic}")
+        res = await r.run(plan.topic, lambda s, t: self._emit(s, t))
+        if self._stop.is_set():
+            return "stopped"
+        if res is None:
+            notes.append("Yeterli kaynak bulup özetleyemedim (model ya da internet yanıt vermedi).")
+            return "failed"
+        if plan.purpose:
+            store.add_note(name, f"Amaç: {plan.purpose}")
+        store.add_note(name, f"Araştırma: {plan.topic}")
+        for note in res.notes:
+            store.add_note(name, note)
+        store.add_note(name, ("Kaynaklar: " + ", ".join(res.sources[:4]))[:290])
+        notes.append(f"{len(res.notes)} not kaydettim (proje: {name}). {res.spoken}".strip())
+        steps.append((Command("project_note", name), StepResult(True)))
+        if plan.prompt and not self._stop.is_set():
+            return await self._prompt_step(name, plan.purpose, confirm, steps, notes)
+        notes.append('İstersen "prompt yaz" de.')
+        return "ok"
+
+    async def _prompt_step(self, name: str, purpose: str, confirm: Confirm, steps, notes) -> str:
+        store = self.projects
+        p = await self.researcher.write_prompt(name, store.context(name), purpose)
+        if not p:
+            notes.append("Prompt yazılamadı.")
+            return "failed"
+        p = p[:3000]
+        store.add_note(name, f"Prompt hazırlandı ({len(p)} karakter)")
+        notes.append("Prompt: " + p[:400] + ("…" if len(p) > 400 else ""))
+        # Panoya kopyalama onay ister (güvenlik kapısı); ardından Claude sayfası açılır, yapıştırmayı kullanıcı yapar.
+        out = await self._step(Command("clipboard_set", p), confirm, steps, notes)
+        if out == "ok":
+            await self._step(Command("open", "https://claude.ai/new"), confirm, steps, notes)
+            notes.append("Prompt panoya kopyalandı; Claude sayfasına Ctrl+V ile yapıştır.")
+        return "ok" if out in ("ok", "declined") else out
 
     async def _step(self, cmd: Command, confirm: Confirm, steps, notes) -> str:
         if self._stop.is_set():
@@ -532,6 +600,7 @@ class Pipeline:
         history: list[tuple[Command, str]] = []
         failure: str | None = None
         replanned = False
+        verified = False
         for _ in range(MAX_ROUNDS):
             kw = {"history": history} if history else {}
             gen = self.planner.plan(text, self.watcher.snapshot(), failure, **kw)
@@ -541,6 +610,8 @@ class Pipeline:
                 async for cmd in gen:
                     received = True
                     outcome = await self._step(cmd, confirm, steps, notes)
+                    if outcome == "done" and cmd.verb == "done" and not verified and not self._read_only and steps:
+                        break   # bitti denildi: aşağıda ekrandan kontrol edilecek
                     if outcome not in ("ok", "failed"):
                         return outcome
                     if outcome == "failed" and cmd.verb in {"done", "look"}:
@@ -563,7 +634,17 @@ class Pipeline:
                 notes.append("Modelden kullanılabilir yanıt alınamadı.")
                 return "failed"
             if restart is None:
-                return "ok"
+                if (not self._read_only and not verified and steps and hasattr(self.planner, "verify")
+                        and len(normalize(text).split()) > 5):
+                    verified = True
+                    try:
+                        missing = await self.planner.verify(text, self.watcher.snapshot(), [c for c, _ in steps])
+                    except (AllProvidersFailed, ProviderError):
+                        missing = None
+                    if missing:
+                        failure = f"Kontrol: iş tamamlanmamış — {missing}"
+                        continue
+                return "done" if not self._read_only and steps and received and verified else "ok"
             if restart == "observe":
                 failure = None
                 continue

@@ -71,8 +71,11 @@ async def test_provider_429_and_500():
 
 def test_build_chain_skips_missing_keys():
     chain = build_chain(Settings(groq_key="g", gemini_key="m"), env={})
-    assert [p.name for p in chain.providers] == ["groq", "gemini"]
-    assert chain.providers[1].trains_on_data is True and chain.providers[0].trains_on_data is False
+    names = [p.name for p in chain.providers]
+    assert names[0] == "groq" and names[-1] == "gemini" and set(names[:-1]) == {"groq"}   # groq: birden çok model (429'da sıradaki)
+    assert chain.providers[-1].trains_on_data is True and chain.providers[0].trains_on_data is False
+    assert len({p.model for p in chain.providers if p.name == "groq"}) == len(names) - 1
+    assert [p.name for p in build_chain(Settings(groq_key="g"), env={"GROQ_MODEL": "x"}).providers] == ["groq"]
     assert build_chain(Settings(), env={}).providers == []
 
 

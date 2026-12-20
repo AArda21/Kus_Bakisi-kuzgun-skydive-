@@ -21,6 +21,7 @@ from .notes import Notes
 from .bridge import ChromeOps, ProjectMemory, make_rewriter, run_relay
 from .spotify import SpotifyAuth, SpotifyClient, SpotifyExecutor, TokenStore
 from .state import StateWatcher
+from .research import Researcher
 
 
 class KusBakisi:
@@ -45,7 +46,7 @@ class KusBakisi:
             if cid else None)
         self.pipeline = Pipeline(route, planner, Dispatcher(self.chrome, self.windows, self.spotify, self.native), self.watcher, on_event,
                                  vision=vision, screenshot_fn=default_screenshot, workflows=Workflows(base / "isler.json"), notes=Notes(base / "notlar.json"),
-                                 projects=ProjectMemory(base / "projeler.json"), relay_fn=self._relay)
+                                 projects=ProjectMemory(base / "projeler.json"), relay_fn=self._relay, researcher=Researcher(self._chain))
 
     async def _relay(self, topic, context, rounds, stopped, emit):
         rewrite = make_rewriter(self._chain) or self._no_rewrite
