@@ -14,6 +14,7 @@ def test_rounds_simple_vs_complex():
 def test_loop_detection():
     a, b = ("click", "tamam"), ("scroll", "down")
     assert is_loop([a, a, a]) and not is_loop([a, b, a]) and not is_loop([a, a])
+    assert not is_loop([b, b, b, b])      # kaydırma tekrarı döngü değildir
 
 
 def test_redact_hides_typed_text_and_clipboard():

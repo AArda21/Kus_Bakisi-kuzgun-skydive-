@@ -39,6 +39,11 @@ class Trace:
         return ev
 
 
+REPEATABLE = {"scroll", "wheel", "volume", "key", "media", "hold", "tab", "nav", "look", "wait", "read"}
+
+
 def is_loop(history: list[tuple[str, str]], window: int = 3) -> bool:
-    """Son `window` adım aynı (fiil, argüman) ise döngü: ajan aynı şeyi tekrarlıyor."""
-    return len(history) >= window and len(set(history[-window:])) == 1
+    """Son `window` adım aynı (fiil, argüman) ise döngü: ajan aynı şeyi tekrarlıyor.
+    Doğası gereği tekrarlanan adımlar (kaydırma, ses, tuş…) döngü sayılmaz."""
+    last = history[-window:]
+    return len(history) >= window and len(set(last)) == 1 and last[0][0] not in REPEATABLE
