@@ -21,6 +21,8 @@ class KusApp : Application() {
     val prefs by lazy { getSharedPreferences("kus", MODE_PRIVATE) }
     val patterns by lazy { LocalPreferences(DeviceStore(this)) }
     val history = SafeHistory()
+    private var approvalNumber = 0L
+    val approvalId: Long? get() = if (confirming) approvalNumber else null
     val confirming get() = pending != null
     val locked get() = getSystemService(KeyguardManager::class.java).isDeviceLocked
     val speaking get() = engine?.isSpeaking == true
@@ -45,16 +47,27 @@ class KusApp : Application() {
         engine = TextToSpeech(this) { status ->
             val tts = engine
             if (status == TextToSpeech.SUCCESS && tts != null) {
+                tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                    override fun onStart(id: String?) {}
+                    override fun onDone(id: String?) = finished()
+                    @Deprecated("Android 5.0 öncesi geri çağrı")
+                    override fun onError(id: String?) = finished()
+                    private fun finished() {
+                        scope.launch { if (!speaking) wake?.restartInput() }
+                    }
+                })
                 val v = tts.voices?.firstOrNull { it.locale.language == "tr" && !it.isNetworkConnectionRequired }
                 localVoice = v != null && tts.setVoice(v) == TextToSpeech.SUCCESS
             }
         }
     }
 
+    fun silence() { engine?.stop() }
+
     fun speakLocal(text: String) {
         if (!prefs.getBoolean("voice", true) || !localVoice || engine?.voice?.isNetworkConnectionRequired != false ||
             Safety.secretReason(text).isNotEmpty() || locked) return
-        wake?.pauseForSpeech()
+        wake?.restartInput()
         engine?.speak(text.take(600), TextToSpeech.QUEUE_FLUSH, null, "kus")
     }
 
@@ -74,7 +87,7 @@ class KusApp : Application() {
             "nav" -> "Gezinme komutu iletildi."
             "media", "volume" -> "Ses komutu iletildi."
             "type" -> "Yazı alanını güncelledim."
-            "pick", "click_text", "settings", "choose", "zone" -> "Düğmeye bastım."
+            "pick", "click_text", "settings", "choose", "zone", "find_click" -> "Düğmeye bastım."
             "send_message", "ask_app" -> "Gönder düğmesine bastım."
             "app_action" -> if (last.arg.endsWith(" read")) null else "Uygulama komutu iletildi."
             else -> null
@@ -131,6 +144,7 @@ class KusApp : Application() {
             ContextThemeWrapper(it, android.R.style.Theme_Material_Light_Dialog_Alert)
         } ?: return false
         val answer = CompletableDeferred<Boolean>()
+        approvalNumber++
         pending = answer
         val dialog = AlertDialog.Builder(context)
             .setTitle("Onay gerekli")
@@ -146,12 +160,14 @@ class KusApp : Application() {
         }
         return try {
             dialog.show()
+            wake?.restartInput()
             speakLocal("Onay gerekli. Evet veya hayır?")
             withTimeoutOrNull(15_000) { answer.await() } == true && !locked
         } catch (_: WindowManager.BadTokenException) {
             false
         } finally {
             pending = null
+            wake?.restartInput()
             dialog.dismiss()
         }
     }

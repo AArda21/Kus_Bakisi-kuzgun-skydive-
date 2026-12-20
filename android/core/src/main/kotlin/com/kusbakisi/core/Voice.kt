@@ -5,6 +5,20 @@ class WakeGate(private val clock: () -> Long = { System.nanoTime() / 1_000_000 }
     private val prefix = Regex("""^(?:hey\s+)?ku[şs](?:[!,:.?\s]+|$)""", RegexOption.IGNORE_CASE)
     private val router = Router()
 
+    /** Dinleme başladığında henüz sorulmamış bir işlemi, gecikmiş bir "evet" onaylayamaz. */
+    fun session(raw: String, started: Long?, current: Long?, echo: Boolean,
+                direct: Boolean = false, manual: Boolean = false): String? {
+        if (Text.fold(raw) in setOf("dur", "kus dur", "dur dur", "kus dur dur")) {
+            armedUntil = Long.MIN_VALUE
+            return "dur"
+        }
+        if (started != current || echo) {
+            armedUntil = Long.MIN_VALUE
+            return null
+        }
+        return if (direct && started == null) raw else hear(raw, current != null, manual)
+    }
+
     fun hear(raw: String, confirming: Boolean = false, manual: Boolean = false): String? {
         val now = clock()
         val text = raw.trim()

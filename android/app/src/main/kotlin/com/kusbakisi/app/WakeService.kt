@@ -53,7 +53,7 @@ class WakeService : Service() {
         if (running) handler.postDelayed({ listen() }, ms)
     }
 
-    fun pauseForSpeech() {
+    fun restartInput() {
         input.close()
         schedule(500)
     }
@@ -67,14 +67,14 @@ class WakeService : Service() {
     private fun listen() {
         if (!running) return
         if (app.locked) { single = false; schedule(3500); return }
-        if (app.speaking) { schedule(400); return }
-        val approval = app.confirming
+        val echo = app.speaking
+        val approval = app.approvalId
         val direct = single
         single = false
         // Takılı kalan tanıyıcı yeni bir oturumla değiştirilir.
         schedule(24_000)
         input.start(true, { partial ->
-            if (direct) app.activity?.transcript(partial)
+            if (direct && !echo && !app.speaking) app.activity?.transcript(partial)
         }) { raw, error ->
             if (!running) return@start
             if (error in setOf(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS, SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
@@ -89,9 +89,10 @@ class WakeService : Service() {
                 finishListening()
                 return@start
             }
-            if (raw != null && !app.locked && !app.speaking) {
-                val command = if (direct && !approval) raw else gate.hear(raw, approval, app.manualPackage != null)
-                if (command != null && (approval == app.confirming || command == "dur")) {
+            if (raw != null) {
+                val command = gate.session(raw, approval, app.approvalId, echo || app.speaking || app.locked,
+                    direct, app.manualPackage != null)
+                if (command != null) {
                     app.activity?.transcript(command)
                     app.submit(command)
                 }

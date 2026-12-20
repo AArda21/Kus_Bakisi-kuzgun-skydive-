@@ -188,6 +188,7 @@ class MainActivity : Activity() {
     }
 
     private fun listen() {
+        app.silence()
         if (app.wake != null) { app.wake?.direct(); return }
         mic.setText(R.string.listening)
         input.start(false, ::transcript) { raw, _ ->

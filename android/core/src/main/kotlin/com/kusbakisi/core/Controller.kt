@@ -60,6 +60,10 @@ class Controller(
     suspend fun handle(text: String) {
         if (router.isStop(text)) { stop(); say("Durdum."); return }
         if (FastCommands.ignore(text)) return
+        if (Text.fold(text).substringBefore(" ") in setOf("bilgisayarda", "bilgisayarimda", "pcde", "pc")) {
+            say("Bu sürümde bilgisayar bağlantısı yok.")
+            return
+        }
         if (text.length > 600 || Safety.secretReason(text).isNotEmpty() || Safety.forbiddenRequest(text)) {
             say("Yapılamaz. Hassas bilgi, arama ve SMS desteklenmiyor.")
             return
