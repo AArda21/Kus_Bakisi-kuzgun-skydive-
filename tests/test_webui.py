@@ -30,7 +30,7 @@ def test_html_exists_and_has_ui_parts():
 
 
 def test_page_requires_token(ov):
-    assert b"Kuş Bakışı" in urllib.request.urlopen(ov.url, timeout=3).read()
+    assert "Kuş Bakışı" in urllib.request.urlopen(ov.url, timeout=3).read().decode("utf-8")
     for bad in (f"http://127.0.0.1:{ov.port}/", f"http://127.0.0.1:{ov.port}/yanlis/"):
         with pytest.raises(urllib.error.HTTPError) as e:
             urllib.request.urlopen(bad, timeout=3)
