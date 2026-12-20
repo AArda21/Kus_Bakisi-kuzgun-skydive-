@@ -62,10 +62,11 @@ object Brain {
         }
         Offline.init(ctx); Offline.onStop = { hardStop() }
         val claude = ClaudeChat({ key("claude_key") })
+        val chat = ChainChat(listOf(claude, GroqChat({ key("groq_key") })))
         controller = Controller(router, PhonePlatform(app, router), PrefsNotes(app), scope, ::ask, ::say,
             speak = ::speak, usage = PrefsUsage(app), workflows = PrefsWorkflows(app),
             planner = ChainPlanner(listOf(ClaudePlanner(claude), GeminiPlanner({ key("gemini_key") }), LlmPlanner({ key("groq_key") }))),
-            agentModel = ChainChat(listOf(claude, GroqChat({ key("groq_key") }))), facts = PrefsFacts(app),
+            agentModel = chat, researcher = com.kusbakisi.core.Researcher(com.kusbakisi.core.UrlHttp(), chat), facts = PrefsFacts(app),
             projects = PrefsProjects(app), profile = PrefsProfile(app), github = com.kusbakisi.core.GitHubSync(com.kusbakisi.core.UrlHttp(), { key("github_token") }, { key("github_repo") }))
     }
 

@@ -129,6 +129,8 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         if (n in setOf("tanıma metnimi oku", "tanıma metnimi göster", "beni nasıl tanıyorsun", "hakkımda ne biliyorsun", "beni tanıyor musun")) return listOf(Command("profile_show"))
         if (n in setOf("tanıma metnimi sil", "tanıma dosyamı sil", "beni unut", "hakkımdaki her şeyi sil")) return listOf(Command("profile_clear"))
         if (n in setOf("beni tanı", "beni tanımaya başla", "tanıma metnimi ekle", "tanıma dosyamı ekle")) return listOf(Command("say", "Ayarlar'daki \"Beni tanı\" alanına kendini anlatan metnini yapıştır. Kısa şeyleri sesle de söyleyebilirsin: \"bunu hatırla: ...\"."))
+        if (n in setOf("prompt yaz", "prompt hazırla", "proje için prompt yaz", "proje için prompt hazırla", "bunun için prompt yaz", "bana prompt yaz", "promptu yaz", "prompt oluştur", "prompt çıkar", "claude için prompt yaz", "gpt için prompt yaz", "chatgpt için prompt yaz")) return listOf(Command("proj_prompt"))
+        if (Regex("araştır|arastir").containsMatchIn(n)) Research.topic(n)?.let { return listOf(Command("research", it)) }
         PROJ_ASK.matchEntire(n)?.let { return listOf(Command("proj_ask", n)) }
         if (n in setOf("projeyi özetle", "projelerimi özetle", "notları özetle", "proje notlarını özetle", "notlarımı özetle")) return listOf(Command("proj_ask", "notları kısaca özetle"))
         if (n in setOf("projelerim", "projelerimi listele", "projelerimi göster", "hangi projelerim var")) return listOf(Command("proj_list"))

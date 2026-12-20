@@ -65,7 +65,8 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
             "notify" -> { notify(a); StepResult(true) }
             "share_text" -> try {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, a).putExtra(Intent.EXTRA_SUBJECT, "Proje notları")
-                ctx.startActivity(Intent.createChooser(send, "Notları paylaş").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); StepResult(true)
+                runCatching { (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Kuş Bakışı", a)) }
+                ctx.startActivity(Intent.createChooser(send, "Paylaş").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); StepResult(true)
             } catch (e: Exception) { StepResult(false, "Paylaşma ekranı açılamadı") }
             else -> StepResult(false, "Desteklenmeyen komut: ${cmd.verb}")
         }

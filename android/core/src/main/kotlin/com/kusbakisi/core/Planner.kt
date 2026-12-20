@@ -61,7 +61,7 @@ class LlmPlanner(
         val VERBS = setOf("open_app", "open_url", "search", "yt_search", "media", "volume", "scroll", "swipe", "nav",
             "click_text", "type", "later", "notify", "note_add", "note_list", "say", "autoswipe", "torch", "alarm", "screen_read", "wait",
             "click_nth", "wf_save", "wf_run", "wf_list", "usage_suggest", "usage_show", "mem_add", "mem_list", "mem_forget", "tap_zone",
-            "proj_start", "proj_end", "proj_read", "proj_list", "proj_push", "proj_share", "chat_start", "proj_ask", "profile_show")
+            "proj_start", "proj_end", "proj_read", "proj_list", "proj_push", "proj_share", "chat_start", "proj_ask", "profile_show", "research", "proj_prompt")
         const val MAX_COMMANDS = 6
         /** llama-3.3-70b-versatile 16 Ağustos 2026'da kapatıldı; sırayla denenir. */
         val GROQ_MODELS = listOf("openai/gpt-oss-120b", "llama-3.3-70b-versatile", "qwen/qwen3.8-27b", "openai/gpt-oss-20b", "qwen/qwen3.6-27b", "llama-3.1-8b-instant")
@@ -97,7 +97,7 @@ wf_run <mod adı> | wf_list
 usage_suggest | usage_show
 mem_add <hatırlanacak bilgi> | mem_list | mem_forget <kelime>
 tap_zone sol-üst|üst|sağ-üst|sol|orta|sağ|sol-alt|alt|sağ-alt   (ekranın o köşesindeki düğmeye dokun)
-proj_start [proje adı]  (kullanıcı "proje notu tutalım/projem hakkında konuşalım" derse; ad yoksa boş bırak, uygulama sorar) | proj_end | proj_read | proj_list | proj_push (notları GitHub'a yolla) | proj_share (notları paylaş: Obsidian vb.)
+proj_start [proje adı]  (kullanıcı "proje notu tutalım/projem hakkında konuşalım" derse; ad yoksa boş bırak, uygulama sorar) | proj_end | proj_read | proj_list | proj_push (notları GitHub'a yolla) | proj_share (notları paylaş: Obsidian vb.) | research <konu> (internette araştırır, özetler, proje notuna yazar; "X hakkında araştır" için) | proj_prompt (proje notlarından Claude/ChatGPT için hazır prompt yazar ve paylaşır)
 chat_start   ("seninle sohbet etmek/konuşmak istiyorum", "Claude ile konuşalım" gibi isteklerde)
 say <kısa Türkçe yanıt ya da soru>   (sohbet, bilgi sorusu ya da eksik bilgi için soru)
 Kurallar: Telefon araması, SMS, para ödeme, parola girme gibi şeyleri YAPMA; bunun yerine "say Bunu yapamam: <neden>" yaz.
