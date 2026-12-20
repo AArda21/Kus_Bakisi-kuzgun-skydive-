@@ -1,11 +1,11 @@
 # Kuş Bakışı
 
-Windows için sesle, eller serbest bilgisayar kontrolü. Basit komutlar modelsiz ve hızlı çalışır; karmaşık işleri ücretsiz modeller adım adım planlar. Tasarım ve plan: `docs/superpowers/plans/`.
+Windows için Türkçe sesli bilgisayar denetimi. Basit komutlar yerel yönlendiriciye, karmaşık istekler planlayıcıya gider. Windows, gerçek mikrofon, canlı siteler ve gerçek modelle test edilmedi. Linux testlerinin kapsamı ve elle kontrol adımları [kabul raporunda](docs/notes/ASTRA_RAPOR.md).
 
 ## Kurulum (Windows 10/11, Python 3.11+)
 ```
-pip install -e .[dev,windows,audio]
-copy .env.example .env      # en az bir ücretsiz anahtar doldur (Groq önerilir)
+python -m pip install -e ".[dev,windows,audio]"
+copy .env.example .env      # yalnızca kullanılacak hizmetlerin ayarlarını gir
 python -m kus_bakisi
 ```
 
@@ -21,33 +21,44 @@ python -m kus_bakisi
 - Hızlı deneme: `python -m kus_bakisi.executors.chrome --demo` (hangi yolun seçildiğini `mode=` olarak yazar).
 
 ## Kullanım
-F9'a basılı tutup konuş ya da "kuş bakışı ..." diye başla (uyandırma sözü Türkçede doğrulanmadı; tanınmazsa F9 kullan).
-- "Google'a git, kedi videoları ara, ilk sonucu aç" (modelsiz)
-- "sekmeyi kapat", "aşağı kaydır", "hesap makinesini aç"
-- "Dur" her an durdurur. Ödeme, gönderme, silme, ayar, indirme gibi adımlarda "evet/hayır" ister (15 sn sessizlik = hayır).
-- Karmaşık cümleler ücretsiz model zincirine gider: Groq → Cerebras → NVIDIA → Gemini Flash-Lite → yerel Ollama. Gemini'ye sekme başlıkları/adresleri ve ekran görüntüsü gitmez.
-- Model adları sık değişir: `GROQ_MODEL`, `CEREBRAS_MODEL`, `NVIDIA_MODEL`, `GEMINI_MODEL` ortam değişkenleriyle değiştir.
 
-## Kuzgun AI'ye bağlama
-```python
-from kus_bakisi.api import KusBakisi
-app = KusBakisi()
-await app.start()
-report = await app.handle_text("Google'a git, kedi videoları ara")
+F9 basılıyken konuşun. “Kuş bakışı” ile başlayan komutlar için de uyandırma yolu bulunur. Önce boş bir belgede “Dur” ve fareyi köşeye götürmeyi deneyin. Etkin iş varken gelen ikinci komut kuyruğa alınmaz.
+
+| İstek | Beklenen davranış |
+| --- | --- |
+| “Google’a git” | Model çağrısı olmadan Google’ı açar. |
+| “YouTube’a gir, lofi müzik ara, ikinci sonucu aç” | Video aramasını aynı sekmede yapıp ikinci video başlığını seçer. |
+| “Not defterini aç, ‘Merhaba, sonra görüşürüz!’ yaz” | Düzenleyici odağını denetler. Tırnak içi tek bir metindir. |
+| “Dosya gezginini aç, İndirilenler’e git” | Öndeki Gezgin penceresinde ilgili UIA öğesini arar. |
+| “Ayarları aç, sisteme git” | Onayla Sistem sayfasına yönelir. |
+| “Hesap makinesini aç, geçmişi göster” veya “Paint’i aç, fırçaları aç” | Uygulamanın görünür denetimlerini Türkçe ve İngilizce adla arar. |
+| “Pencereyi -320 25 konumuna taşı”, “pencereyi 800 x 600 boyutlandır”, “pencereyi kapat” | Ön plandaki pencereyi hedefler. Kapatma için onay gerekir. |
+| “Shift tuşunu 2 saniye basılı tut” | Shift, Ctrl, Alt veya bir yön tuşunu en fazla beş saniye tutar. |
+| “Panoya kopyala Merhaba”, “panodan yapıştır” | Onaylı düz metin işlemleri. Bilinen parola yöneticileri ve kaynağı belirsiz yapıştırmalar engellenir. |
+| “Şu düğmeye bas” | Görsel mod açıksa her eylem öncesi yeni görüntü ve UIA listesi alır. |
+| “Sayfayı özetle”, “ekrandaki başlığı bul” | Salt okuma. Modelin yazma, tıklama ve gönderme yetkisi yoktur. |
+
+Tırnaksız “yaz …” ifadesinden sonra cümlenin geri kalanı dikte kabul edilir. Birden fazla eylemi ayırmak için virgül, “sonra” veya “ardından” kullanın. Kullanılan matematiksel sayıların ve noktalamanın ses tanıyıcı tarafından doğru yazılması gerekir.
+
+## Sınırlar ve gizlilik
+
+- `KUS_VISION` varsayılan olarak kapalıdır. Görsel mod için `KUS_VISION=1` ve uyumlu bir görsel sağlayıcı gerekir. `GROQ_VISION_MODEL` veya `NVIDIA_VISION_MODEL` ile hesapta kullanılabilen model seçilebilir. Mevcut model adları, ücretsiz kotalar ve hizmetlerin güncel veri politikaları doğrulanmadı.
+- Görsel mod açıkken tüm monitörler görüntüye girebilir. Özel belgeleri kapatın. Kod, eğitimde kullanım işareti açık olan sağlayıcılardan görüntüyü ve sayfa içeriğini saklar. Normal kullanıcı isteği bir dış sağlayıcıya gidebilir. Parola, kart veya kimlik bilgisi söylemeyin.
+- Planlayıcı en fazla sekiz tur, görsel döngü en fazla sekiz gözlem kullanır. Bir istekte en fazla 20 yürütme adımı vardır. Görsel hata için en fazla iki yeniden deneme yapılır. Sonucu belirsiz onaylı işlem otomatik yinelenmez.
+- Sesli onayda 15 saniye sessizlik ret sayılır. Onaydan sonra hedef yeniden kontrol edilir. Güvenlik reddi kalan adımları durdurur. “Dur” daha önce gönderilmiş bir işlem için geri alma yapamaz.
+- Spotify için `SPOTIFY_CLIENT_ID` ve kayıtlı yönlendirme adresi gerekir. Varsayılan adres `http://127.0.0.1:8888/callback`. “Spotify’da tüm playlistlerimden karma playlist oluştur” isteğinde onaydan sonra yalnızca yeni özel liste oluşturulması hedeflenir. İlk kullanımda hesap izni gerekebilir. Gerçek hesapta test edilmedi.
+
+## Test ve süre ölçümü
+
+```bash
+python -m pytest -q
+python tools/check_chromium.py --executable "<Chromium ikilisinin tam yolu>"
+python -m kus_bakisi.benchmark --bench
+python -m kus_bakisi.benchmark --bench --voice
 ```
-`confirm` verilmezse riskli adımlar çalışmaz.
 
-## Bilinen sınırlar
-Parola/kart yazılmaz. Chrome dışı uygulamalarda yalnızca açma ve kısayol tuşu var. Görüntü tabanlı canlı izleme, kayıtlı iş akışları ve ChatGPT/Claude abonelik yolu ikinci aşamada. Kodun Windows/Chrome/mikrofon kısımları Linux'ta sahte nesnelerle test edildi; gerçek makinede ilk denemede ayar gerekebilir.
+İkinci komut yerel deneme sayfalarını kullanır. Son iki komut Google’a gerçek istek gönderir. İlk bağlantı soğuk, sonraki 30 deneme sıcaktır. Ses modunda her denemede “Google’a git” denir. Sıcak medyan ve p95 ayrı yazılır. Sesin bitişi son yüksek sesli 100 ms bloğuna göre tahmin edilir. Mikrofon gürültüsü tahmini etkileyebilir. İki saniye hedefi henüz ölçülmedi.
 
-## Test
-`pytest` (Linux ve Windows'ta çalışır, tarayıcı/mikrofon gerektirmez).
+## Kuzgun
 
-## v0.2 eklentileri
-
-- **Gözlem döngüsü (`read`)**: model sayfayı okuyup bir sonraki adıma karar verir (en çok 8 tur / 20 adım). Sayfa metni, eğitimde kullanan sağlayıcıya (ücretsiz Gemini) gönderilmez.
-- **Spotify**: `.env`'ye `SPOTIFY_CLIENT_ID=...` yaz (developer.spotify.com/dashboard → uygulama oluştur, Redirect URI `http://127.0.0.1:8888/callback`). "Spotify'da tüm playlistlerimden karma playlist oluştur" → onay ister → ÖZEL playlist açar. İlk kullanımda tarayıcıda izin sayfası açılır. Spotify geliştirici modunda 403 verirse bunu bana bildir.
-- **Fare/klavye**: `tıkla`, `çift tıkla`, `sağ tıkla`, `yaz <metin>`, `<ad> düğmesine tıkla` (UI Automation), `<ad> penceresine geç`; planlayıcı ayrıca `click_at x y`, `drag`, `wheel`, `list_controls` kullanır. Parola alanına yazmaz; riskli adlı öğeye tıklamadan önce sorar; fareyi ekran köşesine götürmek her şeyi durdurur. "yaz ..." cümlesinde virgül/"sonra" metni böler.
-- Bilinen sınır: `drag` başlangıç ve bırakma noktasındaki öğe adına bakar (Çöp/Geri Dönüşüm/Sil... → onay); `mouse_move` denetlenmez; ekran dışı koordinat reddedilmez, başarısız adım olur.
-- Windows'ta elle doğrulanacaklar (Chrome'da parola kutusuna `yaz` denemesi dahil — onay istemeli): UIA (`IUIA().iuia` çağrıları), SendInput ile Türkçe karakter, fare köşesi acil durdurma, READ_JS gerçek Chrome'da, Spotify girişi.
-- **Ekrana bak (`look`)**: planlayıcı gerekirse ekran görüntüsü + UIA öğe listesiyle görüntü modelinden en çok 8 adım ister; her adım yine güvenlik kapısından geçer. Varsayılan KAPALI: `KUS_VISION=1` ve Groq/NVIDIA anahtarı gerekir (ekran görüntüsü eğitimde kullanan sağlayıcıya gitmez). Gerçek modelle denenmedi.
+[Arayüz ve kullanım örneği](docs/KUZGUN.md) · [Devir notu](docs/notes/DEVIR.md) · [Kabul raporu](docs/notes/ASTRA_RAPOR.md)
