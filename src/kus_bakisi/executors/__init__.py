@@ -22,7 +22,7 @@ class Executor(Protocol):
 CHROME_VERBS = frozenset({"read", "open", "search", "click", "click_nth", "type", "switch_tab", "close_tab", "scroll"})
 WINDOWS_VERBS = frozenset({"launch", "key", "wait"})
 NATIVE_VERBS = frozenset({"mouse_move", "click_at", "double_click_at", "right_click_at", "type_native",
-                          "window_move", "window_resize", "window_close",
+                          "uia", "notepad_write", "window_move", "window_resize", "window_close",
     "clipboard_set", "clipboard_paste", "hold", "click_name", "focus_window", "list_controls", "drag", "wheel"})
 
 

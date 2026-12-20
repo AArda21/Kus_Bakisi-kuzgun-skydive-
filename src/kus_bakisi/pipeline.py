@@ -20,7 +20,7 @@ MAX_STEPS = 20
 MAX_LOOK_STEPS = 8
 MAX_RETRIES = 2
 # Bunları yinelemek yinelenen gönderime veya veri değişikliğine yol açabilir.
-NO_REPLAY = {"type", "type_native", "key", "drag", "spotify", "close_tab", "launch"}
+NO_REPLAY = {"type", "type_native", "notepad_write", "uia", "key", "drag", "spotify", "close_tab", "launch"}
 _ACTIONS = {"click": "tıklama", "click_name": "düğmeye basma", "click_at": "tıklama",
             "scroll": "sayfayı kaydırma", "wheel": "kaydırma", "key": "tuş gönderme",
             "type_native": "yazma", "type": "yazma", "open": "sayfayı açma",
@@ -172,7 +172,7 @@ class Pipeline:
             return "denied"
         if cmd.verb == "done":
             return "done"
-        private = cmd.verb in {"type", "type_native", "clipboard_set", "clipboard_paste"}
+        private = cmd.verb in {"type", "type_native", "notepad_write", "uia", "clipboard_set", "clipboard_paste"}
         self._emit("working", action_name(cmd) if private else format_command(cmd))
         if cmd.verb == "look":
             return await self._look(confirm, steps, notes)

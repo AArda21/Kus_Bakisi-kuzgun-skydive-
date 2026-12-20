@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from .commands import Command
+from .shortcuts import TARGETS
 from .textnorm import normalize
 
 
@@ -58,6 +59,11 @@ def check(cmd: Command) -> Decision:
             return Decision("deny", "yalnızca http/https adresleri açılır")
         if low.endswith(_DOWNLOAD_EXT):
             return Decision("confirm", "dosya indirme")
+    elif cmd.verb == "uia":
+        if arg not in TARGETS:
+            return Decision("deny", "tanımsız uygulama kısayolu")
+        if arg.startswith("settings."):
+            return Decision("confirm", "sistem ayarları açılacak")
     elif cmd.verb == "window_close":
         return Decision("confirm", "ön plandaki pencere kapatılacak")
     elif cmd.verb == "window_move":
@@ -85,7 +91,7 @@ def check(cmd: Command) -> Decision:
     elif cmd.verb == "wheel":
         if not _WHEEL.match(arg.strip()):
             return Decision("deny", "wheel up|down [adet] biçiminde olmalı")
-    elif cmd.verb in ("type", "type_native", "search", "clipboard_set"):
+    elif cmd.verb in ("type", "type_native", "notepad_write", "search", "clipboard_set"):
         reason = secret_reason(arg)
         if reason:
             return Decision("deny", reason)
@@ -100,6 +106,8 @@ def check(cmd: Command) -> Decision:
         if sub != "list":
             return Decision("deny", "bu Spotify işlemi desteklenmiyor")
     elif cmd.verb == "launch":
+        if arg.strip().lower() == "settings":
+            return Decision("confirm", "Ayarlar açılacak")
         if arg.lower().strip().removesuffix(".exe") in _DENIED_APPS:
             return Decision("deny", f"{arg} açılmaz")
     return Decision("allow")

@@ -9,7 +9,8 @@ from typing import Awaitable, Callable
 from ..commands import Command
 from . import StepResult
 
-APP_TABLE = {"calc": "calc.exe", "notepad": "notepad.exe", "explorer": "explorer.exe", "chrome": "chrome"}
+APP_TABLE = {"calc": "calc.exe", "notepad": "notepad.exe", "explorer": "explorer.exe", "chrome": "chrome",
+             "settings": "ms-settings:", "paint": "mspaint.exe"}
 
 
 def _default_launcher(exe: str) -> None:

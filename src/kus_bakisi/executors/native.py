@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from ..commands import Command
+from ..shortcuts import matches, same_app
 from ..safety import Decision, check, is_risky_name, secret_reason
 from . import StepResult
 from .desktop import (FailSafeAbort, cancel_flag, change_window, checkpoint, in_corner,
@@ -28,6 +29,7 @@ class ElementInfo:
 
 
 class Backend(Protocol):
+    def shortcut(self, hwnd: int, action: str) -> bool: ...
     def window(self, handle: int, op: str, *args: int) -> None: ...
     def window_info(self) -> tuple[int, str, str]: ...
     def clipboard_info(self) -> tuple[int, str]: ...
@@ -74,6 +76,35 @@ class NativeExecutor:
         self.b = backend
         self._approved_clipboard = None
         self._window = None
+        self._shortcut = None
+
+    async def _wait_app(self, action):
+        deadline = time.monotonic() + 3
+        while True:
+            window = await asyncio.to_thread(self.b.window_info)
+            if same_app(action, window):
+                return window
+            if time.monotonic() >= deadline:
+                return None
+            await asyncio.sleep(.08)
+
+    def _run_shortcut(self, cmd):
+        action = "notepad.editor" if cmd.verb == "notepad_write" else cmd.arg
+        win = self.b.window_info()
+        pending, self._shortcut = self._shortcut, None
+        if not same_app(action, win) or (pending and pending != (action, win)):
+            return StepResult(False, "beklenen pencere önde değil")
+        if not self.b.shortcut(win[0], action):
+            return StepResult(False, "uygulamada hedef bulunamadı")
+        if cmd.verb == "notepad_write":
+            field = self.b.focused_element()
+            if (not field or field.is_password or secret_reason(field.name)
+                    or field.control_type.lower() not in {"document", "edit", "50030", "50004"}
+                    or self.b.window_info() != win):
+                return StepResult(False, "Not Defteri odağı doğrulanamadı")
+            checkpoint()
+            self.b.write(cmd.arg)
+        return StepResult(True)
 
     def _clipboard(self, cmd: Command) -> tuple[Decision, str]:
         window = self.b.window_info()
@@ -123,6 +154,8 @@ class NativeExecutor:
     def _run_sync(self, cmd: Command) -> StepResult:
         checkpoint()
         v, arg = cmd.verb, cmd.arg
+        if v in {"uia", "notepad_write"}:
+            return self._run_shortcut(cmd)
         if v in {"window_move", "window_resize", "window_close"}:
             win = self.b.window_info()
             target, self._window = self._window, None
@@ -237,6 +270,13 @@ class NativeExecutor:
         """Çalıştırmadan önce gerçek ekran durumuna bakan ek güvenlik kontrolü."""
         v = cmd.verb
         try:
+            if v in {"uia", "notepad_write"}:
+                action = "notepad.editor" if v == "notepad_write" else cmd.arg
+                win = await self._wait_app(action)
+                if not win:
+                    return Decision("deny", "beklenen uygulama önde değil")
+                self._shortcut = action, win
+                return Decision("allow", target=win)
             if v in {"window_move", "window_resize", "window_close"}:
                 win = await asyncio.to_thread(self.b.window_info)
                 self._window = cmd, win
@@ -285,6 +325,7 @@ class WindowsBackend:
         pyautogui.FAILSAFE = True
         pyautogui.PAUSE = 0.02
         self.pg = pyautogui
+        self._local = threading.local()
 
     monitors = staticmethod(monitors)
     window = staticmethod(change_window)
@@ -392,24 +433,61 @@ class WindowsBackend:
                     if ctypes.windll.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT)) != 1:
                         raise OSError("tuş gönderilemedi")
 
+    def shortcut(self, hwnd, action):
+        deadline = time.monotonic() + 3
+        while True:
+            checkpoint()
+            if self.window_info()[0] != hwnd:
+                return False
+            for control in self._foreground().descendants():
+                kind = control.element_info.control_type
+                if not matches(action, kind, control.window_text() or ""):
+                    continue
+                if not control.is_visible() or not control.is_enabled() or control.element_info.element.CurrentIsPassword:
+                    continue
+                self.guard()
+                if self.window_info()[0] != hwnd:
+                    return False
+                if action == "notepad.editor":
+                    control.set_focus()
+                elif kind in {"TreeItem", "ListItem", "TabItem"}:
+                    control.select()
+                else:
+                    control.invoke()
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(.08)
+
+    def _uia_thread(self):
+        # UIA her iş parçacığında COM başlatılmasını gerektirir.
+        if not getattr(self._local, "ready", False):
+            import pythoncom
+            physical_pixels()
+            pythoncom.CoInitializeEx(pythoncom.COINIT_MULTITHREADED)
+            self._local.ready = True
+
     def _el(self, e) -> ElementInfo:
         return ElementInfo(str(e.CurrentName or ""), bool(e.CurrentIsPassword), str(e.CurrentControlType))
 
     def element_at(self, x, y):
         from ctypes import wintypes
+        self._uia_thread()
         from pywinauto.uia_defines import IUIA
         e = IUIA().iuia.ElementFromPoint(wintypes.POINT(x, y))
         return self._el(e) if e else None
 
     def focused_element(self):
+        self._uia_thread()
         from pywinauto.uia_defines import IUIA
         e = IUIA().iuia.GetFocusedElement()
         return self._el(e) if e else None
 
     def _foreground(self):
-        import ctypes
+        import win32gui
+        self._uia_thread()
         from pywinauto import Desktop
-        return Desktop(backend="uia").window(handle=ctypes.windll.user32.GetForegroundWindow())
+        return Desktop(backend="uia").window(handle=win32gui.GetForegroundWindow())
 
     def find_control(self, name):
         from .. import textnorm
@@ -425,6 +503,7 @@ class WindowsBackend:
         return None
 
     def focus_window(self, part):
+        self._uia_thread()
         from pywinauto import Desktop
         from .. import textnorm
         want = textnorm.tr_lower(part).strip()
@@ -441,6 +520,8 @@ class WindowsBackend:
         out = []
         for c in self._foreground().descendants():
             try:
+                if c.element_info.element.CurrentIsPassword:
+                    continue
                 label = (c.window_text() or "").strip()
                 if label and c.is_visible():
                     out.append(f"{c.element_info.control_type} | {label[:60]}")

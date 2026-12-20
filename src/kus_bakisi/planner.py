@@ -20,13 +20,21 @@ click <görünen metin> sayfada o metne tıkla
 click_nth <sayı>      arama sonucu n. bağlantıya tıkla
 type <metin>          odaktaki alana yaz (parola/kart yazma)
 key <kısayol>         örn. ctrl+t
-launch <uygulama>     calc, notepad, explorer, chrome
+launch <uygulama>     calc, notepad, explorer, chrome, settings, paint
 switch_tab <metin>    başlığında/adresinde metin geçen sekmeye geç
 close_tab             aktif sekmeyi kapat
 scroll up|down        kaydır
 wait <saniye>         en çok 5
 done                  bitti
-type_native <metin>   odaktaki kutuya gerçek klavyeyle yaz (Türkçe karakter sorunsuz)
+type_native <metin>   odaktaki doğrulanmış metin kutusuna yaz
+notepad_write <metin> yalnızca açık Not Defteri düzenleyicisine yaz
+uia <hedef>           explorer.downloads, explorer.documents, settings.system, calculator.history, paint.brushes
+window_move <x> <y>   etkin pencereyi taşı
+window_resize <w> <h> etkin pencereyi boyutlandır
+window_close          etkin pencereye kapatma isteği gönder
+hold <tuş> <saniye>   shift, ctrl, alt veya yön tuşu, en çok 5 saniye
+clipboard_set <metin> panoya kopyala
+clipboard_paste       güvenli panoyu yerel olarak yapıştır
 click_name <ad>       ekrandaki düğme/öğeyi adıyla bul ve tıkla (Windows UI Automation)
 click_at <x> <y>      ekran pikseline tıkla (double_click_at, right_click_at, mouse_move aynı biçim)
 look                  ekran görüntüsüne bak ve gerekli adımları ekran modeline yazdır (yalnızca başka yol yoksa)

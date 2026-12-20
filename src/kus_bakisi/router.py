@@ -5,6 +5,7 @@ import re
 from urllib.parse import quote
 
 from .commands import Command
+from .shortcuts import PHRASES
 from .textnorm import normalize, tr_lower
 
 SITES = {
@@ -32,6 +33,8 @@ APPS = {
     "not defteri": "notepad",
     "dosya gezgini": "explorer",
     "chrome": "chrome",
+    "ayarlar": "settings",
+    "paint": "paint",
 }
 ORDINALS = {"ilk": 1, "birinci": 1, "ikinci": 2, "üçüncü": 3, "dördüncü": 4, "beşinci": 5}
 _SITE_NAMES = {"google": "google", "youtube": "youtube", "internet": "google"}
@@ -120,6 +123,8 @@ def _spoken(norm: str) -> str:
 
 def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | None:
     norm = re.sub(r"oynatma listeler?\w*", "playlist", norm)
+    if norm in PHRASES:
+        return Command("uia", PHRASES[norm]), last_site
     if norm in {"pencereyi kapat", "pencereyi kapa", "bu pencereyi kapat"}:
         return Command("window_close"), last_site
     if norm in {"yapıştır", "panodan yapıştır", "panoyu yapıştır"}:
@@ -180,6 +185,8 @@ def route(text: str) -> list[Command] | None:
     for raw in _parts(text):
         direct = _literal(raw) or _desktop(raw)
         if direct:
+            if direct.verb == "type_native" and cmds and cmds[-1] == Command("launch", "notepad"):
+                direct = Command("notepad_write", direct.arg)
             cmds.append(direct)
             continue
         norm = _spoken(normalize(raw))

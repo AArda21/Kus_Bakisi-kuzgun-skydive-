@@ -86,7 +86,7 @@ def test_spoken_youtube_sequence(text):
                                       ('yaz "Ve sonra, sil"', "Ve sonra, sil"),
                                       ("yaz Merhaba, sonra tıkla", "Merhaba, sonra tıkla")])
 def test_dictation_not_reparsed_as_instructions(raw, body):
-    assert route("Not defterini aç, " + raw) == [Command("launch", "notepad"), Command("type_native", body)]
+    assert route("Not defterini aç, " + raw) == [Command("launch", "notepad"), Command("notepad_write", body)]
 
 
 @pytest.mark.parametrize("text,cmd", [
