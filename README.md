@@ -40,6 +40,9 @@ F9 basılıyken konuşun. “Kuş bakışı” ile başlayan komutlar için de u
 
 Tırnaksız “yaz …” ifadesinden sonra cümlenin geri kalanı dikte kabul edilir. Birden fazla eylemi ayırmak için virgül, “sonra” veya “ardından” kullanın. Kullanılan matematiksel sayıların ve noktalamanın ses tanıyıcı tarafından doğru yazılması gerekir.
 
+### Medya ve gezinme
+"Sonraki/önceki video" (YouTube Shorts ve TikTok'ta ok tuşları, YouTube izleme sayfasında Shift+N/P), "duraklat", "oynat", "sesi kapat/aç", "10 saniye ileri/geri sar", "hızı 1.5 yap", "tam ekran" (sayfadaki `<video>`), "geri git", "ileri git", "yenile", "en alta/en üste git". Çıplak "durdur" işi keser; "videoyu durdur" videoyu duraklatır. Siteler: TikTok, Shorts, Reddit, Twitch, Netflix, LinkedIn, Haritalar, Drive, Takvim, Çeviri. TikTok/Shorts tuşları gerçek sitelerde DENENMEDİ; siteler tuş davranışını değiştirebilir.
+
 ## Sınırlar ve gizlilik
 
 - `KUS_VISION` varsayılan olarak kapalıdır. Görsel mod için `KUS_VISION=1` ve uyumlu bir görsel sağlayıcı gerekir. `GROQ_VISION_MODEL` veya `NVIDIA_VISION_MODEL` ile hesapta kullanılabilen model seçilebilir. Mevcut model adları, ücretsiz kotalar ve hizmetlerin güncel veri politikaları doğrulanmadı.
