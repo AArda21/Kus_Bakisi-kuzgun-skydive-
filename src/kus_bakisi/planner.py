@@ -1,0 +1,100 @@
+"""Karmaşık cümleler için planlayıcı: modelden adımları satır satır alır."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import AsyncIterator
+from urllib.parse import urlparse
+
+from .commands import Command, format_command, parse_line
+from .providers import ProviderChain
+from .state import ScreenState
+from .textnorm import normalize
+
+SYSTEM_PROMPT = """Sen bir bilgisayar kontrol planlayıcısısın. Kullanıcının Türkçe isteğini, yalnızca aşağıdaki komutlardan oluşan adımlara çevir. Satır başına tek komut yaz. Açıklama, numara, markdown yazma. Bitince son satıra `done` yaz.
+
+Komutlar:
+open <url>            adresi aç
+search <metin>        Google'da ara
+click <görünen metin> sayfada o metne tıkla
+click_nth <sayı>      arama sonucu n. bağlantıya tıkla
+type <metin>          odaktaki alana yaz (parola/kart yazma)
+key <kısayol>         örn. ctrl+t
+launch <uygulama>     calc, notepad, explorer, chrome
+switch_tab <metin>    başlığında/adresinde metin geçen sekmeye geç
+close_tab             aktif sekmeyi kapat
+scroll up|down        kaydır
+wait <saniye>         en çok 5
+done                  bitti
+
+Örnek:
+İstek: github'a git ve ilk deponun sayfasını aç
+open https://github.com
+click_nth 1
+done
+"""
+
+
+class PlanCache:
+    def __init__(self, path: Path, max_items: int = 100):
+        self.path, self.max_items = Path(path), max_items
+        self._data: dict[str, list[list[str]]] = {}
+        if self.path.exists():
+            try:
+                self._data = json.loads(self.path.read_text(encoding="utf-8"))
+            except (ValueError, OSError):
+                self._data = {}
+
+    def get(self, key: str) -> list[Command] | None:
+        raw = self._data.get(key)
+        return [Command(v, a) for v, a in raw] if raw else None
+
+    def put(self, key: str, cmds: list[Command]) -> None:
+        self._data.pop(key, None)
+        self._data[key] = [[c.verb, c.arg] for c in cmds]
+        while len(self._data) > self.max_items:
+            self._data.pop(next(iter(self._data)))
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(self._data, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass
+
+
+def _cache_key(text: str, state: ScreenState) -> str:
+    active = next((t for t in state.tabs if t.active), None)
+    host = urlparse(active.url).netloc if active else ""
+    return f"{normalize(text)}|{host}"
+
+
+class Planner:
+    def __init__(self, chain: ProviderChain, cache: PlanCache):
+        self.chain, self.cache = chain, cache
+
+    async def plan(self, text: str, state: ScreenState, failure: str | None = None) -> AsyncIterator[Command]:
+        key = _cache_key(text, state)
+        if failure is None:
+            cached = self.cache.get(key)
+            if cached:
+                for c in cached:
+                    yield c
+                return
+        user = f"İstek: {text}\n\nEkran durumu:\n{state.summary()}"
+        if failure:
+            user += f"\n\nÖnceki plan şu adımda başarısız oldu: {failure}\nKalan işi bitirecek yeni adımları yaz."
+        cmds: list[Command] = []
+        buf = ""
+        async for chunk in self.chain.stream(SYSTEM_PROMPT, user):
+            buf += chunk
+            while "\n" in buf:
+                line, buf = buf.split("\n", 1)
+                c = parse_line(line)
+                if c:
+                    cmds.append(c)
+                    yield c
+        c = parse_line(buf)
+        if c:
+            cmds.append(c)
+            yield c
+        if cmds and failure is None:
+            self.cache.put(key, cmds)
