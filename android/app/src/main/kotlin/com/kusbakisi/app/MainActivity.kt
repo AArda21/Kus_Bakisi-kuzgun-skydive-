@@ -72,6 +72,7 @@ class MainActivity : Activity() {
         super.onCreate(b)
         tts = TextToSpeech(this) { st -> if (st == TextToSpeech.SUCCESS) tts?.language = Locale("tr", "TR") }
         controller = Controller(router, PhonePlatform(applicationContext, router), PrefsNotes(this), scope, ::ask, ::say,
+            preferences = com.kusbakisi.core.LocalPreferences(DeviceStore(this)),
             planner = com.kusbakisi.core.CachedPlanner(com.kusbakisi.core.ChainPlanner(listOf(
                 com.kusbakisi.core.GeminiPlanner({ getSharedPreferences("kus", MODE_PRIVATE).getString("gemini_key", "") ?: "" }),
                 LlmPlanner({ getSharedPreferences("kus", MODE_PRIVATE).getString("groq_key", "") ?: "" })))))

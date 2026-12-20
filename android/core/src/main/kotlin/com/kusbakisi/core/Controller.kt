@@ -36,6 +36,7 @@ class Controller(
     private val sleep: suspend (Long) -> Unit = { delay(it) },
     private val planner: Planner? = null,
     private val speak: (String) -> Unit = {},
+    private val preferences: LocalPreferences? = null,
 ) {
     private val timers = mutableListOf<Job>()
     @Volatile private var generation = 0L
@@ -59,7 +60,13 @@ class Controller(
         }
         val ticket = ++generation
         val local = router.route(text)
-        val cmds = local ?: if (planner != null && Safety.mayPlan(text)) {
+        val mode = local?.singleOrNull()?.takeIf { it.verb == "mode" }
+        val cmds = if (mode != null) {
+            preferences?.mode(mode.arg) ?: run {
+                say(if (mode.arg == "her zamanki modum") preferences?.suggest() ?: "Öğrenme kapalı." else "Bu mod kayıtlı değil.")
+                return
+            }
+        } else local ?: if (planner != null && Safety.mayPlan(text)) {
             try { planner.plan(text) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         } else null
         if (ticket != generation) return
@@ -71,6 +78,8 @@ class Controller(
         for (c in cmds) {
             if (local == null && c.verb !in LlmPlanner.VERBS) { say("Yapılamaz. İzin verilmeyen model adımı."); return }
             if (ticket != generation || !step(c, ticket, screen)) return
+            if (local != null && mode == null && c.verb == "open_app" && generation == ticket)
+                preferences?.record(Text.fold(c.arg))
             if (screen != null) when (c.verb) {
                 "open_app" -> screen.expectedApp = Apps.packages[Text.fold(c.arg)]
                 "yt_search" -> screen.expectedApp = Apps.YOUTUBE
@@ -102,6 +111,24 @@ class Controller(
             if (Safety.check(cmd).action == Action.DENY) return false
         }
         when (cmd.verb) {
+            "learning" -> {
+                val local = preferences ?: return false
+                say(when (cmd.arg) {
+                    "show" -> local.summary()
+                    "suggest" -> local.suggest()
+                    "clear" -> { local.clear(); "Öğrendiklerimi sildim." }
+                    else -> {
+                        local.learning = cmd.arg == "on"
+                        if (local.learning) "Yerel öğrenme açıldı." else "Yerel öğrenme kapatıldı."
+                    }
+                })
+                return true
+            }
+            "mode_save" -> {
+                val ok = preferences?.save(cmd.arg.substringBefore(":"), router.route(cmd.arg.substringAfter(":"))) == true
+                say(if (ok) "Mod kaydedildi." else "Bu adımları mod olarak kaydedemem.")
+                return ok
+            }
             "say" -> { say(cmd.arg); speak(cmd.arg); return true }
             "notify" -> { say(cmd.arg); speak(cmd.arg); platform.run(cmd); return true }
             "note_add" -> { say(if (notes.add(cmd.arg)) "Not eklendi." else "Not eklenemedi."); return true }

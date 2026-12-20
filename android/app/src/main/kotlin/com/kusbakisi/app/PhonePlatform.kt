@@ -54,6 +54,14 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
             }
             "media" -> media(a)
             "volume" -> volume(a)
+            "dnd" -> {
+                val nm = ctx.getSystemService(NotificationManager::class.java)
+                if (!nm.isNotificationPolicyAccessGranted) StepResult(false, "Rahatsız Etme erişimi gerekli.")
+                else {
+                    nm.setInterruptionFilter(if (a == "on") NotificationManager.INTERRUPTION_FILTER_PRIORITY else NotificationManager.INTERRUPTION_FILTER_ALL)
+                    StepResult(true)
+                }
+            }
             "scroll" -> KusService.instance?.let { val finger = when (a) { "down" -> "up"; "up" -> "down"; else -> a }
                 if (it.swipe(finger)) StepResult(true) else StepResult(false, "Kaydırılamadı")
              } ?: noService

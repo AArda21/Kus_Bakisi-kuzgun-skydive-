@@ -79,6 +79,14 @@ object Safety {
                 if (m != null && m.groupValues[2].toInt() in 1..50 && m.groupValues[3].toInt() in 2..60) allow() else deny("swipe next|prev <1-50> <2-60 sn>")
             }
             "nav" -> if (a in setOf("back", "home", "recents", "notifications", "screenshot")) allow() else deny("geçersiz gezinme")
+            "learning" -> when (a) {
+                "on", "off" -> Decision(Action.CONFIRM, "Yerel uygulama, gün ve saat kaydı " + if (a == "on") "açılsın mı?" else "kapatılsın mı?")
+                "clear" -> Decision(Action.CONFIRM, "Öğrenilmiş uygulama sayaçları silinsin mi?")
+                "show", "suggest" -> allow()
+                else -> deny("geçersiz öğrenme işlemi")
+            }
+            "mode_save" -> Decision(Action.CONFIRM, "Bu mod kaydedilsin mi?")
+            "dnd" -> if (a in setOf("on", "off")) Decision(Action.CONFIRM, "Rahatsız Etme ayarı değişsin mi?") else deny("geçersiz ayar")
             "app_action" -> when {
                 !AppCommands.allowed(a.substringBefore(" "), a.substringAfter(" ")) -> deny("geçersiz uygulama işlemi")
                 a.endsWith(" like") -> Decision(Action.CONFIRM, "Beğenilecek")
