@@ -13,6 +13,7 @@ interface ScreenPort {
     fun snapshot(): Frame?
     /** Android köprüsü pencereyi ve düğümü eylemden hemen önce yeniden doğrular. */
     fun perform(expected: Frame, item: Item, text: String? = null): Boolean
+    suspend fun swipeIn(frame: Frame, next: Boolean): Boolean = false
     fun showLocal(text: String)
 }
 
@@ -63,7 +64,7 @@ internal class ScreenFlow(
     private val changed = StepResult(false, "Ekran değişti. İşlem durdu.")
 
     companion object {
-        val verbs = setOf("pick", "read", "settings", "click_text", "type")
+        val verbs = setOf("pick", "read", "settings", "click_text", "type", "app_action", "ask_app", "send_message")
     }
 
     private suspend fun find(select: (Frame) -> Item?): Pair<Frame, Item>? {
@@ -101,7 +102,8 @@ internal class ScreenFlow(
         if (Action.DENY in listOf(actual.action, request.action) || Safety.forbiddenRequest(item.risk)) return missing
         val risk = actual.action == Action.CONFIRM || request.action == Action.CONFIRM ||
             Safety.isRisky(item.risk) || frame.app == "com.android.settings"
-        if (risk && !approve("Uygulama • " + frame.app + "\nHedef • " + item.label.take(80) + "\nDevam edilsin mi?"))
+        val purpose = if (text != null) "Taslak yazılacak" else "Düğmeye basılacak"
+        if (risk && !approve(purpose + "\nUygulama • " + frame.app + "\nHedef • " + item.label.take(80) + "\nDevam edilsin mi?"))
             return StepResult(false, "Onay verilmedi, durdu.")
         if (!active() || screen.snapshot() != frame) return changed
         return if (screen.perform(frame, item, text)) StepResult(true) else changed
@@ -134,7 +136,44 @@ internal class ScreenFlow(
         return act(done, Command("settings"))
     }
 
+    private suspend fun send(cmd: Command): StepResult {
+        expectedApp = Apps.packages.getValue(cmd.arg.substringBefore(" "))
+        val text = cmd.arg.substringAfter(" ")
+        val field = find { f -> f.items.singleOrNull { it.editable && it.focused && it.draft.isBlank() } } ?: return missing
+        val typed = act(field, cmd, text)
+        if (!typed.ok) return typed
+        val target = find { frame ->
+            val current = frame.items.singleOrNull { it.key == field.second.key && it.editable && it.draft == text }
+            if (frame.window != field.first.window || current == null) null
+            else frame.buttons().singleOrNull { Text.fold(it.label) in setOf("gonder", "send", "send message", "mesaj gonder") }
+        } ?: return missing
+        return act(target, Command("click_text", "Gönder"))
+    }
+
+    private suspend fun appAction(cmd: Command): StepResult {
+        val app = cmd.arg.substringBefore(" ")
+        val action = cmd.arg.substringAfter(" ")
+        expectedApp = Apps.packages.getValue(app)
+        if (action == "read") return read(true)
+        if (app != "spotify" && action in setOf("next", "prev")) {
+            val frame = screen.snapshot() ?: return missing
+            if (!active() || frame.app != expectedApp) return missing
+            return if (screen.swipeIn(frame, action == "next")) StepResult(true) else changed
+        }
+        val names = AppCommands.targets.getValue(action)
+        val target = find { f -> f.button(names) ?: if (action == "tab") f.button(setOf("more options", "diger secenekler", "menu")) else null }
+            ?: return missing
+        if (action == "tab" && names.none { it in Text.fold(target.second.label) }) {
+            val menu = act(target, cmd)
+            if (!menu.ok) return menu
+            return act(find { it.button(names) } ?: return missing, cmd)
+        }
+        return act(target, cmd)
+    }
+
     suspend fun run(cmd: Command): StepResult {
+        if (cmd.verb in setOf("ask_app", "send_message")) return send(cmd)
+        if (cmd.verb == "app_action") return appAction(cmd)
         if (cmd.verb == "read") return read(cmd.arg == "message")
         if (cmd.verb == "settings") return settings()
         val target = find { frame ->

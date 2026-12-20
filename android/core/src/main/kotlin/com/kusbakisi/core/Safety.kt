@@ -79,6 +79,18 @@ object Safety {
                 if (m != null && m.groupValues[2].toInt() in 1..50 && m.groupValues[3].toInt() in 2..60) allow() else deny("swipe next|prev <1-50> <2-60 sn>")
             }
             "nav" -> if (a in setOf("back", "home", "recents", "notifications", "screenshot")) allow() else deny("geçersiz gezinme")
+            "app_action" -> when {
+                !AppCommands.allowed(a.substringBefore(" "), a.substringAfter(" ")) -> deny("geçersiz uygulama işlemi")
+                a.endsWith(" like") -> Decision(Action.CONFIRM, "Beğenilecek")
+                else -> allow()
+            }
+            "chrome_search", "directions" -> if (a.length in 1..120) allow() else deny("geçersiz hedef")
+            "send_message", "ask_app" -> {
+                val allowed = if (cmd.verb == "ask_app") AppCommands.assistants else AppCommands.chat
+                if (a.substringBefore(" ") !in allowed || a.substringAfter(" ", "").length !in 1..300)
+                    deny("geçersiz mesaj hedefi")
+                else Decision(Action.CONFIRM, "Açık sohbete taslak yazılacak")
+            }
             "read" -> if (a in setOf("screen", "message")) allow() else deny("okuma türü geçersiz")
             "settings" -> Decision(Action.CONFIRM, "Uygulama ayarları açılacak")
             "pick" -> if (a == "focus" || Regex("(video|result) ([1-9]|10)").matches(a)) allow() else deny("geçersiz seçim")

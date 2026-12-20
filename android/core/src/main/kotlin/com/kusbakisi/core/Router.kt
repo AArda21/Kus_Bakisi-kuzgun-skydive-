@@ -69,6 +69,7 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         val raw = WAKE.replaceFirst(text.trim(), "")
         if (raw.length > 600 || FastCommands.ignore(raw)) return null
         if (raw.isEmpty()) return null
+        AppCommands.outgoing(raw)?.let { return listOf(it) }
         TYPE.matchEntire(raw)?.let { return listOf(Command("type", it.groupValues[1].trim())) }
         NOTE_ADD.matchEntire(raw)?.let { return listOf(Command("note_add", it.groupValues[1].trim())) }
         val low = Text.normalize(raw)
@@ -118,6 +119,9 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
 
     private fun clause(n0: String): List<Command>? {
         val plain = n0.split(" ").filter { it !in FILLERS }.joinToString(" ")
+        AppCommands.shortcut(plain)?.let { return listOf(it) }
+        if (Text.fold(plain) == "ikincisini ac") return listOf(Command("pick", "video 2"))
+        if (plain.endsWith(" son videosunu bul")) return listOf(Command("yt_search", plain.removeSuffix(" son videosunu bul")))
         ScreenLanguage.parse(plain)?.let { return listOf(it) }
         FastCommands.gesture(plain)?.let { return listOf(it) }
         val n = FastCommands.correctSite(plain)

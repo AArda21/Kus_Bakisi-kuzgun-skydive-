@@ -26,6 +26,10 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
     override fun snapshot() = KusService.instance?.tree?.snapshot()
     override fun perform(expected: Frame, item: Item, text: String?) =
         KusService.instance?.tree?.perform(expected, item, text) == true
+    override suspend fun swipeIn(frame: Frame, next: Boolean): Boolean {
+        val s = KusService.instance ?: return false
+        return frame == s.tree.snapshot() && s.swipe(if (next) "up" else "down")
+    }
     override fun showLocal(text: String) { KusService.instance?.showLocal(text) }
 
     private val audio get() = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -40,8 +44,14 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
         return when (cmd.verb) {
             "open_app" -> openApp(a)
             "open_url" -> view(a)
+            "chrome_search" -> StepResult(start(Intent(Intent.ACTION_VIEW, Uri.parse(router.searchUrl(a))).setPackage(Apps.CHROME)))
+            "directions" -> view("https://www.google.com/maps/dir/?api=1&destination=" + Uri.encode(a))
             "search" -> view(router.searchUrl(a))
-            "yt_search" -> view(router.youtubeSearchUrl(a))
+            "yt_search" -> {
+                val url = router.youtubeSearchUrl(a)
+                try { StepResult(start(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(Apps.YOUTUBE))) }
+                catch (_: android.content.ActivityNotFoundException) { view(url) }
+            }
             "media" -> media(a)
             "volume" -> volume(a)
             "scroll" -> KusService.instance?.let { val finger = when (a) { "down" -> "up"; "up" -> "down"; else -> a }
