@@ -39,6 +39,11 @@ SOCIAL_LABELS = {
     "follow": r"^takip et\b|^follow\b|^abone ol\b|^subscribe\b",
     "save": r"^kaydet\b|^save\b|^favorilere ekle\b|^add to favorites\b",
 }
+YT_SKIP_SEL = ".ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern"
+YT_KEYS = {"captions": "c", "theater": "t", "mini": "i"}
+AI_URLS = {"claude": "https://claude.ai/new", "chatgpt": "https://chatgpt.com"}
+AI_BOX = 'div[contenteditable="true"], textarea'
+PAGE_TEXT_JS = "(document.body.innerText || '').slice(0, 6000)"
 SCROLL_TOP_JS = "window.scrollTo({top: 0})"
 SCROLL_BOTTOM_JS = "window.scrollTo({top: document.documentElement.scrollHeight})"
 # Sonraki/önceki video tuşları: (ana makine, yol önekı) -> (sonraki, önceki). Yalnızca bilinen siteler.
@@ -347,6 +352,54 @@ class ChromeExecutor:
                 await page.reload()
             else:
                 await page.evaluate(SCROLL_TOP_JS if arg == "top" else SCROLL_BOTTOM_JS)
+        elif v == "yt":
+            page = await self._page()
+            host = (urlsplit(page.url).hostname or "").removeprefix("www.").removeprefix("m.")
+            if host != "youtube.com":
+                return StepResult(False, "YouTube sayfasında değilsin", retryable=False)
+            if arg in YT_KEYS:
+                await page.keyboard.press(YT_KEYS[arg])
+            elif arg == "skip_ad":
+                loc = page.locator(YT_SKIP_SEL)
+                for i in range(min(await loc.count(), 3)):
+                    if await loc.nth(i).is_visible():
+                        await loc.nth(i).click()
+                        return StepResult(True)
+                return StepResult(False, "geçilecek reklam yok", retryable=False)
+            elif arg == "comments":
+                await page.evaluate("document.querySelector('#comments')?.scrollIntoView()")
+            elif arg == "channel":
+                loc = page.locator("ytd-video-owner-renderer a, #owner a")
+                if await loc.count() and await loc.nth(0).is_visible():
+                    await loc.nth(0).click()
+                else:
+                    return StepResult(False, "kanal bağlantısı bulunamadı", retryable=False)
+        elif v == "ask":
+            from .. import safety as _s
+            who, _, text = arg.partition(" ")
+            text = text.strip()
+            src = await self._page()
+            if text == "@secili":
+                text = str(await src.evaluate(SELECTION_JS) or "").strip()
+                if not text:
+                    return StepResult(False, "seçili metin yok", retryable=False)
+            elif text == "@sayfa":
+                body = str(await src.evaluate(PAGE_TEXT_JS) or "").strip()
+                if not body:
+                    return StepResult(False, "sayfada okunacak metin yok", retryable=False)
+                text = "Bu sayfanın içeriğini Türkçe, kısaca özetle:\n\n" + body
+            reason = _s.secret_reason(text)
+            if reason:
+                return StepResult(False, f"gönderilmez: {reason}", retryable=False)
+            page = self._cur = await self._ctx.new_page()
+            await page.goto(AI_URLS[who], wait_until="domcontentloaded")
+            try:
+                await page.wait_for_selector(AI_BOX, state="visible", timeout=15000)
+            except Exception:  # noqa: BLE001
+                return StepResult(False, "yazı kutusu bulunamadı (oturum açık olmayabilir)", retryable=False)
+            await page.click(AI_BOX)
+            await page.keyboard.insert_text(text)
+            await page.keyboard.press("Enter")
         elif v == "tab":
             pages = list(self._ctx.pages)
             if arg == "new":

@@ -35,11 +35,15 @@ class Loc:
 
 
 class Kb:
-    def __init__(self):
+    def __init__(self, page=None):
+        self.page = page
         self.typed, self.pressed = [], []
 
     async def type(self, t):
         self.typed.append(t)
+
+    async def insert_text(self, t):
+        self.page.inserted.append(t)
 
     async def press(self, k):
         self.pressed.append(k)
@@ -57,7 +61,8 @@ class Page:
     def __init__(self, ctx, url="about:blank", title=""):
         self.ctx, self.url, self._title = ctx, url, title
         self.gotos, self.text_map, self.sel_map = [], {}, {}
-        self.keyboard, self.mouse, self.active_type, self.fail = Kb(), Mouse(), "text", None
+        self.keyboard, self.mouse, self.active_type, self.fail = Kb(self), Mouse(), "text", None
+        self.inserted = []
         self.fronted = False
         self.read_data = {}
         self.active_id = "first"
@@ -69,6 +74,13 @@ class Page:
         import re
         key = "like" if name is not None and name.search("Beğen") else "follow" if name is not None and name.search("Takip et") else "save"
         return Loc(self.role_map.get(key, []))
+
+    async def wait_for_selector(self, sel, **kw):
+        if getattr(self.ctx, "no_box", False):
+            raise TimeoutError("yok")
+
+    async def click(self, sel, **kw):
+        pass
 
     async def go_back(self, **kw):
         self.navs.append("back")

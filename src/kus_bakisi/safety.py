@@ -120,6 +120,20 @@ def check(cmd: Command) -> Decision:
     elif cmd.verb == "notify":
         if not arg.strip() or len(arg) > 120 or secret_reason(arg):
             return Decision("deny", "geçersiz hatırlatma metni")
+    elif cmd.verb == "yt":
+        if arg.strip() not in {"skip_ad", "captions", "theater", "mini", "comments", "channel"}:
+            return Decision("deny", "geçersiz YouTube komutu")
+    elif cmd.verb == "ask":
+        who, _, text = arg.partition(" ")
+        text = text.strip()
+        if who not in {"claude", "chatgpt"} or not text or len(text) > 1000:
+            return Decision("deny", "ask claude|chatgpt <metin> (en çok 1000 karakter)")
+        if text not in {"@secili", "@sayfa"}:
+            reason = secret_reason(text)
+            if reason:
+                return Decision("deny", reason)
+        what = {"@secili": "seçili metin", "@sayfa": "bu sayfanın içeriği"}.get(text, "yazdığın metin")
+        return Decision("confirm", f"{what} {'Claude' if who == 'claude' else 'ChatGPT'} sohbetine gönderilecek")
     elif cmd.verb == "volume":
         if not re.fullmatch(r"mute|(?:up|down) (?:[1-9]|1\d|2[0-5])|set (?:\d|[1-9]\d|100)", arg.strip()):
             return Decision("deny", "ses: up|down 1-25, set 0-100 ya da mute")

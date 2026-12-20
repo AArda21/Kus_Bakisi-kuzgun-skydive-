@@ -74,7 +74,24 @@ SNAP_PHRASES = {
     "pencereyi sola yasla": "win+left", "pencereyi sağa yasla": "win+right",
     "pencereyi büyüt": "win+up", "pencereyi küçült": "win+down",
 }
+_YT = "https://www.youtube.com/"
+_URL_PHRASES = {
+    "youtube abonelikleri": _YT + "feed/subscriptions", "youtube geçmişi": _YT + "feed/history",
+    "izleme listemi": _YT + "playlist?list=WL", "daha sonra izle listemi": _YT + "playlist?list=WL",
+    "beğendiğim videoları": _YT + "playlist?list=LL", "youtube kütüphane": _YT + "feed/library",
+    "youtube studio": "https://studio.youtube.com", "claude": "https://claude.ai/new",
+    "chatgpt": "https://chatgpt.com", "chat gpt": "https://chatgpt.com",
+    "claude projeleri": "https://claude.ai/projects", "claude projeler": "https://claude.ai/projects",
+    "claude sohbetleri": "https://claude.ai/recents",
+}
 EXTRA_PHRASES = {
+    **{k: Command("open", u) for k, u in _URL_PHRASES.items()},
+    **{k + " aç": Command("open", u) for k, u in _URL_PHRASES.items()},
+    "reklamı geç": Command("yt", "skip_ad"), "reklamı atla": Command("yt", "skip_ad"),
+    "altyazıyı aç": Command("yt", "captions"), "altyazıyı kapat": Command("yt", "captions"),
+    "sinema modu": Command("yt", "theater"), "mini oynatıcı": Command("yt", "mini"),
+    "yorumlara in": Command("yt", "comments"), "yorumlara git": Command("yt", "comments"),
+    "kanala git": Command("yt", "channel"),
     "sesi artır": Command("volume", "up 5"), "sesi yükselt": Command("volume", "up 5"),
     "sesi biraz kıs": Command("volume", "down 3"), "sesi biraz artır": Command("volume", "up 3"),
     "sesi kıs": Command("volume", "down 5"), "sesi azalt": Command("volume", "down 5"),
@@ -92,6 +109,9 @@ EXTRA_PHRASES = {
     "keşfet git": Command("open", "https://www.instagram.com/explore/"),
     "keşfete git": Command("open", "https://www.instagram.com/explore/"),
 }
+_ASK = re.compile(r"^(claude|chat ?gpt|gpt)\s*['’]?\s*(?:a|e|ye|ya)\s+(?:şunu |bunu )?(?:sor|yaz|söyle)\s*[:,]\s*(.+)$", re.I | re.S)
+_ASK_SEL = re.compile(r"^(?:seçili (?:yazıyı|metni)|seçtiğim (?:yazıyı|metni))\s+(claude|chat ?gpt|gpt)\s*['’]?\s*(?:a|e|ye|ya)\s+(?:gönder|sor)$", re.I)
+_ASK_PAGE = re.compile(r"^(?:bu sayfayı|sayfayı)\s+(claude|chat ?gpt|gpt)\s*['’]?\s*(?:a|e|ye|ya)\s+(?:özetlet|özetlet|sor|gönder)$", re.I)
 _PCT = re.compile(r"^(?:sesi yüzde (\d{1,3}) yap|yakınlaştır yüzde (\d{2,3}))$")
 _TAB_N = re.compile(r"^(\S+) sekmeye (?:geç|git)$")
 _UNITS = {"saniye": 1, "sn": 1, "dakika": 60, "dk": 60, "saat": 3600}
@@ -309,6 +329,11 @@ def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | No
 def route(text: str) -> list[Command] | None:
     if normalize(text) in {"zamanlayıcıları iptal et", "hatırlatıcıları iptal et", "zamanlayıcıyı iptal et"}:
         return [Command("timers_cancel")]
+    for rx, tail in ((_ASK, None), (_ASK_SEL, "@secili"), (_ASK_PAGE, "@sayfa")):
+        am = rx.match(text.strip())
+        if am:
+            who = "claude" if am.group(1).lower() == "claude" else "chatgpt"
+            return [Command("ask", f"{who} {tail or am.group(2).strip()}")]
     tm = _TIMER.match(text.strip())
     if tm:
         secs = int(tm.group(1)) * _UNITS[tr_lower(tm.group(2))]

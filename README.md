@@ -60,6 +60,10 @@ Tırnaksız “yaz …” ifadesinden sonra cümlenin geri kalanı dikte kabul e
 - Masaüstü: "masaüstünü göster", "tüm pencereleri küçült", "pencere değiştir".
 - Instagram: "instagram bildirimleri", "instagram mesajlarım", "keşfete git" (yalnızca sayfa açar).
 
+- YouTube: "reklamı geç", "altyazıyı aç/kapat", "sinema modu", "mini oynatıcı", "yorumlara in", "kanala git"; sayfalar: "youtube abonelikleri", "youtube geçmişi", "izleme listemi aç", "beğendiğim videoları aç", "youtube studio".
+- Claude / ChatGPT: "claude'u aç", "chatgpt'yi aç", "claude projeleri aç"; "Claude'a sor: <soru>", "ChatGPT'ye sor: <soru>"; "seçili yazıyı claude'a gönder"; "bu sayfayı chatgpt'ye özetlet".
+  Gönderme HER ZAMAN onay ister (metin üçüncü tarafa gider). Kart/kimlik/parola içeren metin gönderilmez. Kendi Chrome oturumunu kullanır; oturum kapalıysa "yazı kutusu bulunamadı" der. Kutu seçicileri ve YouTube düğme seçicileri gerçek sitelerde DOĞRULANMADI.
+
 > Bunların hepsi yalnızca sahte nesnelerle test edildi; Windows/gerçek siteler okulda denenmeli.
 
 ## Sınırlar ve gizlilik
