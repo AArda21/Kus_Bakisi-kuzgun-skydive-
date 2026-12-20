@@ -83,7 +83,7 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
     }
 
     fun route(text: String): List<Command>? {
-        val raw = WAKE.replaceFirst(text.trim(), "")
+        val raw = Spoken.quantities(WAKE.replaceFirst(text.trim(), ""))
         if (raw.length > 600 || FastCommands.ignore(raw)) return null
         if (raw.isEmpty()) return null
         LocalPreferences.command(raw)?.let { return listOf(it) }
@@ -146,6 +146,7 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         if (Text.fold(plain) == "ikincisini ac") return listOf(Command("pick", "video 2"))
         if (plain.endsWith(" son videosunu bul")) return listOf(Command("yt_search", plain.removeSuffix(" son videosunu bul")))
         ScreenLanguage.parse(plain)?.let { return listOf(it) }
+        Spoken.spotify(plain)?.let { return listOf(it) }
         FastCommands.gesture(plain)?.let { return listOf(it) }
         val n = FastCommands.correctSite(plain)
         if (n.isEmpty()) return null
@@ -206,7 +207,7 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         }
         if (t.size >= 2 && t.last() in OPEN_VERBS) {
             var name = t.dropLast(1).joinToString(" ").removeSuffix(" uygulamasını").removeSuffix(" uygulaması").removeSuffix(" uygulamasi")
-            name = name.trim().replace(Regex("^hesap makinesini$"), "hesap makinesi")
+            name = Spoken.appName(name.trim())
             if (name.isNotEmpty() && name.split(" ").size <= 3) return listOf(Command("open_app", name))
         }
         return null
