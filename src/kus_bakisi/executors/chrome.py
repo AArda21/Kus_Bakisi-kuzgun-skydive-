@@ -1,0 +1,205 @@
+"""Chrome yürütücüsü: CDP üzerinden açık Chrome'u kontrol eder."""
+from __future__ import annotations
+
+import asyncio
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Awaitable, Callable, Literal
+from urllib.parse import quote
+
+from ..commands import Command
+from ..config import Settings
+from ..state import TabInfo
+from . import StepResult
+
+RESULT_SELECTOR = "#search a:has(h3)"
+BLANK_URLS = ("about:blank", "chrome://newtab/", "chrome://new-tab-page/")
+SCROLL_PX = 600
+MIN_AUTO_VERSION = 144
+
+
+def chrome_version() -> int | None:
+    if sys.platform != "win32":
+        return None
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Google\Chrome\BLBeacon") as k:
+            value, _ = winreg.QueryValueEx(k, "version")
+        return int(str(value).split(".")[0])
+    except Exception:
+        return None
+
+
+def default_active_port_path() -> Path:
+    return Path(os.environ.get("LOCALAPPDATA", "")) / "Google" / "Chrome" / "User Data" / "DevToolsActivePort"
+
+
+def read_devtools_active_port(path: Path) -> str | None:
+    try:
+        lines = Path(path).read_text().split()
+        return f"ws://127.0.0.1:{int(lines[0])}{lines[1]}"
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _is_dead(e: Exception) -> bool:
+    msg = str(e).lower()
+    return (isinstance(e, ConnectionError) or "targetclosed" in type(e).__name__.lower()
+            or any(w in msg for w in ("closed", "disconnected", "connection")))
+
+
+class ChromeExecutor:
+    def __init__(self, settings: Settings, attach: Callable[[str], Awaitable] | None = None,
+                 launch: Callable[[], Awaitable] | None = None,
+                 version_fn: Callable[[], int | None] = chrome_version,
+                 activeport_fn: Callable[[], str | None] | None = None):
+        self.settings = settings
+        self._attach = attach or self._default_attach
+        self._launch = launch or self._default_launch
+        self._version_fn = version_fn
+        self._activeport_fn = activeport_fn or (lambda: read_devtools_active_port(default_active_port_path()))
+        self.mode: Literal["auto", "port", "separate"] | None = None
+        self._ctx = None
+        self._cur = None
+        self._pw = None
+
+    # --- bağlantı ---
+    async def _default_attach(self, endpoint: str):
+        from playwright.async_api import async_playwright
+        if self._pw is None:
+            self._pw = await async_playwright().start()
+        browser = await self._pw.chromium.connect_over_cdp(endpoint)
+        ctx = browser.contexts[0] if browser.contexts else await browser.new_context()
+        ctx.set_default_timeout(6000)
+        return ctx
+
+    async def _default_launch(self) -> None:
+        candidates = [Path(p) / "Google/Chrome/Application/chrome.exe" for p in
+                      (os.environ.get("PROGRAMFILES", ""), os.environ.get("PROGRAMFILES(X86)", ""),
+                       os.environ.get("LOCALAPPDATA", ""))]
+        exe = next((c for c in candidates if c.exists()), None)
+        if exe is None:
+            raise ConnectionError("Chrome bulunamadı")
+        profile = Path(os.environ.get("LOCALAPPDATA", ".")) / "KusBakisi" / "profile"
+        subprocess.Popen([str(exe), f"--remote-debugging-port={self.settings.chrome_port}",
+                          f"--user-data-dir={profile}"])
+        import httpx
+        for _ in range(40):
+            try:
+                async with httpx.AsyncClient(timeout=1.0) as c:
+                    if (await c.get(f"http://127.0.0.1:{self.settings.chrome_port}/json/version")).status_code == 200:
+                        return
+            except httpx.HTTPError:
+                await asyncio.sleep(0.25)
+        raise ConnectionError("Chrome uzaktan hata ayıklama portu açılmadı")
+
+    def _adopt(self, ctx, mode) -> None:
+        self._ctx, self.mode = ctx, mode
+        self._cur = ctx.pages[-1] if ctx.pages else None
+
+    async def connect(self) -> None:
+        port_ep = f"http://127.0.0.1:{self.settings.chrome_port}"
+        ver = self._version_fn()
+        if ver and ver >= MIN_AUTO_VERSION:
+            ws = self._activeport_fn()
+            if ws:
+                try:
+                    self._adopt(await self._attach(ws), "auto")
+                    return
+                except Exception:
+                    pass
+        try:
+            self._adopt(await self._attach(port_ep), "port")
+            return
+        except Exception:
+            pass
+        await self._launch()
+        self._adopt(await self._attach(port_ep), "separate")
+
+    # --- komutlar ---
+    async def _page(self):
+        pages = self._ctx.pages
+        if self._cur in pages:
+            return self._cur
+        self._cur = pages[-1] if pages else await self._ctx.new_page()
+        return self._cur
+
+    async def run(self, cmd: Command) -> StepResult:
+        try:
+            if self._ctx is None:
+                await self.connect()
+            return await self._dispatch(cmd)
+        except Exception as e:
+            if not _is_dead(e):
+                return StepResult(False, str(e)[:200])
+        try:
+            await self.connect()
+            return await self._dispatch(cmd)
+        except Exception:
+            return StepResult(False, "Chrome'a bağlanılamadı")
+
+    async def _dispatch(self, cmd: Command) -> StepResult:
+        v, arg = cmd.verb, cmd.arg
+        if v == "open":
+            page = await self._page()
+            if page.url not in BLANK_URLS:
+                page = self._cur = await self._ctx.new_page()
+            await page.goto(arg)
+        elif v == "search":
+            await (await self._page()).goto(f"https://www.google.com/search?q={quote(arg)}")
+        elif v == "click_nth":
+            loc = (await self._page()).locator(RESULT_SELECTOR)
+            n = int(arg)
+            if await loc.count() < n:
+                return StepResult(False, f"{n}. sonuç bulunamadı")
+            await loc.nth(n - 1).click()
+        elif v == "click":
+            loc = (await self._page()).get_by_text(arg, exact=False)
+            for i in range(await loc.count()):
+                el = loc.nth(i)
+                if await el.is_visible():
+                    await el.click()
+                    return StepResult(True)
+            return StepResult(False, f"'{arg}' bulunamadı")
+        elif v == "type":
+            page = await self._page()
+            if await page.evaluate("document.activeElement && document.activeElement.type") == "password":
+                return StepResult(False, "parola alanına yazılmaz")
+            await page.keyboard.type(arg)
+        elif v == "scroll":
+            await (await self._page()).mouse.wheel(0, SCROLL_PX if arg != "up" else -SCROLL_PX)
+        elif v == "switch_tab":
+            needle = arg.casefold()
+            for p in self._ctx.pages:
+                if needle in f"{await p.title()} {p.url}".casefold():
+                    await p.bring_to_front()
+                    self._cur = p
+                    return StepResult(True)
+            return StepResult(False, f"'{arg}' sekmesi bulunamadı")
+        elif v == "close_tab":
+            await (await self._page()).close()
+            self._cur = None
+        else:
+            return StepResult(False, f"Chrome bu komutu yapamaz: {v}")
+        return StepResult(True)
+
+    async def tabs(self) -> list[TabInfo]:
+        if self._ctx is None:
+            return []
+        return [TabInfo(await p.title(), p.url, p is self._cur) for p in self._ctx.pages]
+
+
+async def _demo() -> None:
+    from ..config import load_settings
+    ex = ChromeExecutor(load_settings())
+    await ex.connect()
+    print("mode =", ex.mode)
+    for c in (Command("open", "https://www.google.com"), Command("search", "kedi"), Command("click_nth", "1")):
+        print(c, await ex.run(c))
+
+
+if __name__ == "__main__":
+    if "--demo" in sys.argv:
+        asyncio.run(_demo())

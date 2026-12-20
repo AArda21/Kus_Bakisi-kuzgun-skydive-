@@ -1,0 +1,242 @@
+import pytest
+from kus_bakisi.commands import Command
+from kus_bakisi.config import Settings
+from kus_bakisi.executors import StepResult
+from kus_bakisi.executors.chrome import ChromeExecutor, chrome_version, read_devtools_active_port
+
+
+class TargetClosedError(Exception):
+    pass
+
+
+class El:
+    def __init__(self, visible=True):
+        self.visible, self.clicked = visible, False
+
+    async def is_visible(self):
+        return self.visible
+
+    async def click(self):
+        self.clicked = True
+
+
+class Loc:
+    def __init__(self, items):
+        self.items = items
+
+    async def count(self):
+        return len(self.items)
+
+    def nth(self, i):
+        return self.items[i]
+
+
+class Kb:
+    def __init__(self):
+        self.typed, self.pressed = [], []
+
+    async def type(self, t):
+        self.typed.append(t)
+
+    async def press(self, k):
+        self.pressed.append(k)
+
+
+class Mouse:
+    def __init__(self):
+        self.wheels = []
+
+    async def wheel(self, x, y):
+        self.wheels.append((x, y))
+
+
+class Page:
+    def __init__(self, ctx, url="about:blank", title=""):
+        self.ctx, self.url, self._title = ctx, url, title
+        self.gotos, self.text_map, self.sel_map = [], {}, {}
+        self.keyboard, self.mouse, self.active_type, self.fail = Kb(), Mouse(), "text", None
+        self.fronted = False
+
+    async def goto(self, url):
+        if self.fail:
+            raise self.fail
+        self.url = url
+        self.gotos.append(url)
+
+    def get_by_text(self, t, exact=False):
+        return Loc(self.text_map.get(t, []))
+
+    def locator(self, sel):
+        return Loc(self.sel_map.get(sel, []))
+
+    async def evaluate(self, js):
+        return self.active_type
+
+    async def title(self):
+        return self._title
+
+    async def bring_to_front(self):
+        self.fronted = True
+
+    async def close(self):
+        self.ctx.pages.remove(self)
+
+
+class Ctx:
+    def __init__(self):
+        self.pages = []
+
+    async def new_page(self):
+        p = Page(self)
+        self.pages.append(p)
+        return p
+
+
+def make(version=144, active="ws://x", attach_fail=0):
+    state = {"attach": [], "ctxs": []}
+
+    async def attach(endpoint):
+        state["attach"].append(endpoint)
+        if len(state["attach"]) <= attach_fail:
+            raise ConnectionError("no")
+        ctx = Ctx()
+        ctx.pages.append(Page(ctx, "https://google.com", "Google"))
+        state["ctxs"].append(ctx)
+        return ctx
+
+    async def launch():
+        state["launched"] = True
+
+    ex = ChromeExecutor(Settings(), attach=attach, launch=launch,
+                        version_fn=lambda: version, activeport_fn=lambda: active)
+    return ex, state
+
+
+async def test_mode_auto_when_144_and_port_file():
+    ex, st = make()
+    await ex.connect()
+    assert ex.mode == "auto" and st["attach"] == ["ws://x"]
+
+
+async def test_mode_separate_when_no_version():
+    ex, st = make(version=None, attach_fail=1)
+    await ex.connect()
+    assert ex.mode == "separate" and st.get("launched")
+
+
+async def test_mode_port_when_reachable():
+    ex, st = make(version=None)
+    await ex.connect()
+    assert ex.mode == "port" and st["attach"] == ["http://127.0.0.1:9222"]
+
+
+async def test_search_navigates_current_page():
+    ex, st = make()
+    r = await ex.run(Command("search", "kedi videoları"))
+    assert r.ok
+    assert st["ctxs"][0].pages[0].gotos == ["https://www.google.com/search?q=kedi%20videolar%C4%B1"]
+
+
+async def test_open_uses_new_tab_unless_blank():
+    ex, st = make()
+    await ex.run(Command("open", "https://github.com"))
+    pages = st["ctxs"][0].pages
+    assert len(pages) == 2 and pages[1].gotos == ["https://github.com"]
+
+
+async def test_click_nth():
+    ex, st = make()
+    await ex.connect()
+    page = st["ctxs"][0].pages[0]
+    els = [El(), El()]
+    page.sel_map["#search a:has(h3)"] = els
+    assert (await ex.run(Command("click_nth", "2"))).ok and els[1].clicked and not els[0].clicked
+    r = await ex.run(Command("click_nth", "5"))
+    assert not r.ok
+
+
+async def test_click_text_picks_first_visible_and_reports_missing():
+    ex, st = make()
+    await ex.connect()
+    page = st["ctxs"][0].pages[0]
+    hidden, shown = El(False), El(True)
+    page.text_map["Giriş"] = [hidden, shown]
+    assert (await ex.run(Command("click", "Giriş"))).ok and shown.clicked and not hidden.clicked
+    r = await ex.run(Command("click", "Yok böyle"))
+    assert not r.ok and "Yok böyle" in r.detail
+
+
+async def test_type_refused_in_password_field():
+    ex, st = make()
+    await ex.connect()
+    page = st["ctxs"][0].pages[0]
+    page.active_type = "password"
+    r = await ex.run(Command("type", "abc"))
+    assert not r.ok and page.keyboard.typed == []
+    page.active_type = "text"
+    assert (await ex.run(Command("type", "abc"))).ok and page.keyboard.typed == ["abc"]
+
+
+async def test_switch_tab_and_close_tab():
+    ex, st = make()
+    await ex.connect()
+    ctx = st["ctxs"][0]
+    gh = Page(ctx, "https://github.com/x", "GitHub")
+    ctx.pages.append(gh)
+    assert (await ex.run(Command("switch_tab", "github"))).ok and gh.fronted
+    assert (await ex.run(Command("close_tab"))).ok and gh not in ctx.pages
+    assert not (await ex.run(Command("switch_tab", "yokyok"))).ok
+
+
+async def test_scroll():
+    ex, st = make()
+    await ex.connect()
+    await ex.run(Command("scroll", "down"))
+    await ex.run(Command("scroll", "up"))
+    w = st["ctxs"][0].pages[0].mouse.wheels
+    assert w[0][1] > 0 > w[1][1]
+
+
+async def test_tabs_listing():
+    ex, st = make()
+    await ex.connect()
+    tabs = await ex.tabs()
+    assert tabs[0].title == "Google" and tabs[0].active
+
+
+async def test_reconnects_once_after_disconnect():
+    ex, st = make()
+    await ex.connect()
+    st["ctxs"][0].pages[0].fail = TargetClosedError("Target closed")
+    r = await ex.run(Command("search", "x"))
+    assert r.ok and len(st["attach"]) == 2
+
+
+async def test_gives_up_when_reconnect_fails():
+    ex, st = make()
+    await ex.connect()
+    st["ctxs"][0].pages[0].fail = TargetClosedError("Target closed")
+    st["attach"].extend([None] * 0)
+
+    async def bad_attach(e):
+        raise ConnectionError("down")
+    ex._attach = bad_attach
+    ex._launch = lambda: bad_attach("x")
+    r = await ex.run(Command("search", "x"))
+    assert not r.ok and "bağlanılamadı" in r.detail
+
+
+async def test_unknown_verb_not_ok():
+    ex, _ = make()
+    assert not (await ex.run(Command("launch", "calc"))).ok
+
+
+def test_chrome_version_none_off_windows():
+    assert chrome_version() is None
+
+
+def test_read_devtools_active_port(tmp_path):
+    f = tmp_path / "DevToolsActivePort"
+    f.write_text("9333\n/devtools/browser/abc-123\n")
+    assert read_devtools_active_port(f) == "ws://127.0.0.1:9333/devtools/browser/abc-123"
+    assert read_devtools_active_port(tmp_path / "yok") is None
