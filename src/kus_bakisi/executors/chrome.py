@@ -22,8 +22,10 @@ SCROLL_PX = 600
 MIN_AUTO_VERSION = 144
 READ_TEXT_CHARS = 3000
 READ_ITEMS = 40
-FOCUS_JS = """() => {
+WRITE_TYPES = {"text", "search", "email", "url", "tel", "textarea"}
+FOCUS_JS = """original => {
   const el = document.activeElement;
+  if (original && original !== el) return 'unknown';
   if (!el || !el.matches('input,textarea,[contenteditable=true]')) return 'unknown';
   const labels = [el.type, el.autocomplete, el.name, el.id, el.placeholder, el.getAttribute('aria-label')].join(' ');
   if (/password|passcode|parola|şifre|sifre|cc-number|cc-csc|cardnumber|tckn|one-time-code/i.test(labels)) return 'password';
@@ -199,7 +201,7 @@ class ChromeExecutor:
             await self.connect()
         page = await self._page()
         if cmd.verb == "type":
-            if await page.evaluate(FOCUS_JS) not in {"text", "search", "email", "url", "tel", "textarea"}:
+            if await page.evaluate(FOCUS_JS) not in WRITE_TYPES:
                 return Decision("deny", "parola veya doğrulanamayan alan")
             return Decision("allow")
         element = await self._locate(page, cmd)
@@ -264,9 +266,15 @@ class ChromeExecutor:
             await element.click()
         elif v == "type":
             page = await self._page()
-            if await page.evaluate(FOCUS_JS) not in {"text", "search", "email", "url", "tel", "textarea"}:
-                return StepResult(False, "parola veya doğrulanamayan alan", retryable=False)
-            await page.keyboard.type(arg)
+            # İlk karakterden sonra form başka bir alana odaklanabilir.
+            original = await page.evaluate_handle("document.activeElement")
+            try:
+                for char in arg:
+                    if await original.evaluate(FOCUS_JS) not in WRITE_TYPES:
+                        return StepResult(False, "odak değişti veya parola alanı", retryable=False)
+                    await page.keyboard.type(char)
+            finally:
+                await original.dispose()
         elif v == "scroll":
             await (await self._page()).mouse.wheel(0, SCROLL_PX if arg != "up" else -SCROLL_PX)
         elif v == "switch_tab":

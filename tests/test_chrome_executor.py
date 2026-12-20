@@ -60,6 +60,23 @@ class Page:
         self.keyboard, self.mouse, self.active_type, self.fail = Kb(), Mouse(), "text", None
         self.fronted = False
         self.read_data = {}
+        self.active_id = "first"
+        self.disposed = False
+
+    async def evaluate_handle(self, script):
+        assert "activeElement" in script
+        original = self.active_id
+        page = self
+
+        class Handle:
+            async def evaluate(self, js):
+                assert "activeElement" in js
+                return page.active_type if page.active_id == original else "unknown"
+
+            async def dispose(self):
+                page.disposed = True
+
+        return Handle()
 
     async def goto(self, url, **kwargs):
         if self.fail:
@@ -180,7 +197,7 @@ async def test_type_refused_in_password_field():
     r = await ex.run(Command("type", "abc"))
     assert not r.ok and page.keyboard.typed == []
     page.active_type = "text"
-    assert (await ex.run(Command("type", "abc"))).ok and page.keyboard.typed == ["abc"]
+    assert (await ex.run(Command("type", "abc"))).ok and "".join(page.keyboard.typed) == "abc"
 
 
 async def test_switch_tab_and_close_tab():
@@ -371,3 +388,22 @@ async def test_youtube_search_reuses_site_tab_and_waits_for_dom():
     url = "https://www.youtube.com/results?search_query=muzik"
     await ex.run(Command("open", url))
     assert len(st["ctxs"][0].pages) == 1 and events == [(url, {"wait_until": "domcontentloaded"})]
+
+
+@pytest.mark.parametrize("next_type", ["password", "text"])
+async def test_focus_switch_during_typing_stops_remaining_characters(next_type):
+    ex, st = make()
+    await ex.connect()
+    page = st["ctxs"][0].pages[0]
+    typed = []
+
+    async def type_and_switch(text):
+        for char in text:
+            typed.append((page.active_id, char))
+            page.active_id = "second"
+            page.active_type = next_type
+
+    page.keyboard.type = type_and_switch
+    result = await ex.run(Command("type", "çığ"))
+    assert typed == [("first", "ç")]
+    assert not result.ok and not result.retryable and page.disposed

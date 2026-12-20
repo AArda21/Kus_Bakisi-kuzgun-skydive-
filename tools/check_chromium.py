@@ -48,7 +48,13 @@ async def verify(browser):
     await page.locator("textarea").focus()
     assert (await chrome.run(Command("type", "çğıöşü"))).ok
     assert "çğıöşü" in await page.locator("textarea").input_value()
-    print("Parola alanı korunurken normal alana Türkçe metin yazıldı.")
+    await page.locator("textarea").evaluate(
+        """e => e.addEventListener('input', () => document.querySelector('input').focus(), {once: true})"""
+    )
+    changed = await chrome.run(Command("type", "abc"))
+    assert not changed.ok and not changed.retryable
+    assert await page.locator("input").input_value() == "HIDDEN"
+    print("Türkçe metin yazıldı. Odak değişince kalan karakterler parola alanına gitmedi.")
     pipeline.router = lambda _: [Command("click", "Gönder")]
     result = await pipeline.handle_text("gönder", decline)
     assert result.status == "declined" and confirmations and not await page.evaluate("window.sent")
