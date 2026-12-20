@@ -35,7 +35,7 @@ class VoiceCapture {
         val sid = r.audioSessionId
         if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(sid)?.let { it.enabled = true; fx += it; hasEchoCancel = true }
         if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(sid)?.let { it.enabled = true; fx += it }
-        if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(sid)?.let { it.enabled = true; fx += it }
+        // AGC kapalı: arka plan sesini (video) büyütüp konuşma sanmasın.
         r.startRecording()
         rec = r
         return r
@@ -72,7 +72,7 @@ class VoiceCapture {
                 writePcm(out, buf.copyOf(n))
                 totalMs += 30
                 if (rms > threshold * 0.6) { speechMs += 30; silentMs = 0 } else silentMs += 30
-                if (silentMs >= 900 || totalMs >= maxMs) {
+                if (silentMs >= 700 || totalMs >= maxMs) {
                     return if (speechMs >= 250) wav(out.toByteArray()) else { speaking = false; out.reset(); speechMs = 0; totalMs = 0; silentMs = 0; null }
                 }
             }

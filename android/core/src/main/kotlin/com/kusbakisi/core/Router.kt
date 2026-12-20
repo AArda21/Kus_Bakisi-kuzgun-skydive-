@@ -81,6 +81,9 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         private val UNITS = mapOf("saniye" to 1, "sn" to 1, "dakika" to 60, "dk" to 60, "saat" to 3600)
         private val MATH_WORDS = mapOf("artı" to "+", "eksi" to "-", "çarpı" to "*", "kere" to "*", "bölü" to "/", "üssü" to "^")
         private val TYPE = Regex("^(?:yaz|şunu yaz|yazı yaz)\\s*[:,]\\s*(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        private val MEM_ADD = Regex("^(?:bunu |şunu )?(?:hatırla|unutma|aklında tut|aklında olsun)\\s*[:,]\\s*(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        private val MEM_ADD2 = Regex("^(.+?)\\s*[,.]?\\s*(?:bunu )?(?:hatırla|unutma|aklında tut)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        private val MEM_FORGET = Regex("^(?:unut|şunu unut)\\s*[:,]\\s*(.+)$|^(.+?) (?:bilgisini |kısmını )?unut$", RegexOption.IGNORE_CASE)
         private val WF_SAVE = Regex("^(.{1,40}?)\\s+modunu\\s+kaydet\\s*[:,]\\s*(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         private val WF_RUN = Regex("^(.{1,40}?)\\s+modunu\\s+(?:çalıştır|başlat)$", RegexOption.IGNORE_CASE)
         private val WF_DEL = Regex("^(.{1,40}?)\\s+modunu\\s+sil$", RegexOption.IGNORE_CASE)
@@ -107,12 +110,16 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
 
     fun isStop(text: String): Boolean {
         val n = Text.normalize(text)
-        return n in setOf("dur", "dur dur", "bekle", "iptal", "iptal et", "durdur", "hepsini durdur", "vazgeç", "yeter")
+        if (n in setOf("dur", "dur dur", "bekle", "iptal", "iptal et", "durdur", "hepsini durdur", "vazgeç", "yeter")) return true
+        val w = n.split(" ")
+        return w.size <= 4 && w.any { it in setOf("dur", "yeter", "kes", "dursun", "durun") } &&
+            w.none { it in setOf("diyene", "diyinceye", "deyince", "kadar", "tıkla", "bas", "yazısına", "yazan") }
     }
 
     /** Yazım/tanıma düzeltmesi: Türkçe karakter ekler, baştaki yankı sözcüklerini atar. */
     fun clean(text: String): String {
-        val fixed = ASCII_RE.replace(text.trim()) { m -> ASCII_FIX[Text.lower(m.value)] ?: m.value }
+        val fixed0 = ASCII_RE.replace(text.trim()) { m -> ASCII_FIX[Text.lower(m.value)] ?: m.value }
+        val fixed = Numbers.toDigits(fixed0)
         return ECHO.replace(fixed, "").trim()
     }
 
@@ -121,6 +128,10 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         if (raw.isEmpty()) return null
         feed(Text.normalize(raw))?.let { return it }
         TYPE.matchEntire(raw)?.let { return listOf(Command("type", it.groupValues[1].trim())) }
+        MEM_ADD.matchEntire(raw)?.let { return listOf(Command("mem_add", it.groupValues[1].trim())) }
+        MEM_FORGET.matchEntire(raw)?.let { val q = it.groupValues[1].ifEmpty { it.groupValues[2] }.trim(); if (q.isNotEmpty()) return listOf(Command("mem_forget", q)) }
+        if (Text.normalize(raw) in setOf("neleri hatırlıyorsun", "ne hatırlıyorsun", "hatırladıklarını söyle", "beni ne kadar tanıyorsun", "hakkımda ne biliyorsun")) return listOf(Command("mem_list"))
+        MEM_ADD2.matchEntire(raw)?.let { m -> if (m.groupValues[1].split(" ").size >= 3) return listOf(Command("mem_add", m.groupValues[1].trim())) }
         WF_SAVE.matchEntire(raw)?.let { return listOf(Command("wf_save", it.groupValues[1].trim() + "|" + it.groupValues[2].trim())) }
         WF_RUN.matchEntire(raw)?.let { return listOf(Command("wf_run", it.groupValues[1].trim())) }
         WF_DEL.matchEntire(raw)?.let { return listOf(Command("wf_delete", it.groupValues[1].trim())) }
@@ -178,6 +189,30 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         return out.ifEmpty { null }
     }
 
+    /** "sağ üstteki düğmeye bas", "en alttakine dokun", "ortadakine tıkla" -> konum. */
+    private fun zoneTap(t0: String): String? {
+        val t = t0.split(" ")
+        if (t.size < 2 || t.last() !in setOf("bas", "tıkla", "dokun", "tıklat")) return null
+        var col = ""; var row = ""
+        for (w in t.dropLast(1)) {
+            when {
+                w.startsWith("sağ") -> col = "sağ"
+                w.startsWith("sol") -> col = "sol"
+                w.startsWith("üst") || w == "yukarıdaki" || w == "yukarıdakine" -> row = "üst"
+                w.startsWith("alt") || w == "aşağıdaki" || w == "aşağıdakine" -> row = "alt"
+                w.startsWith("orta") -> if (row.isEmpty()) row = "orta"
+                w in setOf("en", "ekranın", "ekrandaki", "köşedeki", "köşeye", "köşe", "düğmeye", "düğme", "simgeye", "şeye", "yere", "butona", "ki", "tuşa") -> {}
+                else -> return null
+            }
+        }
+        if (col.isEmpty() && row.isEmpty()) return null
+        return when {
+            col.isEmpty() -> if (row == "orta") "orta" else row
+            row.isEmpty() || row == "orta" -> col
+            else -> "$col-$row"
+        }
+    }
+
     /** "ekrandaki dur yazısına", "giriş yap butonuna", "dur a" -> tıklanacak yazı. */
     private fun clickLabel(words: List<String>): String {
         val lead = setOf("ekrandaki", "ekranda", "şu", "bu", "şuradaki", "oradaki", "üstteki", "alttaki", "en", "tam")
@@ -200,8 +235,8 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         val wantsSwipe = Regex("kaydır|geç|ilerle|kaydırmaya").containsMatchIn(n)
         val auto = wantsSwipe && AUTO_HINT.containsMatchIn(n)
         if (auto) {
-            val sec = SEC_EVERY.find(n)?.groupValues?.get(1)?.toInt()?.coerceIn(2, 600) ?: AUTO_DEFAULT_SEC
-            return listOfNotNull(target, Command("autoswipe", sec.toString()))
+            val sec = SEC_EVERY.find(n)?.groupValues?.get(1)?.toInt()?.coerceIn(2, 600)
+            return listOfNotNull(target, Command("autoswipe", sec?.toString() ?: "end"))
         }
         if (target != null && target.verb == "open_url" && !wantsSwipe && Regex("aç|git|gir|başlat|izle|göster|\\bvideo").containsMatchIn(n)) return listOf(target)
         if (target != null && wantsSwipe && Regex("\\b(?:aç|git|gir)\\b").containsMatchIn(n)) {
@@ -209,6 +244,9 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         }
         return null
     }
+
+    /** Uzun cümlelerde bile kesin olan niyetler (kısa video akışı) — yapay zekâya gerek yok. */
+    fun strong(text: String): List<Command>? = clean(text).takeIf { it.isNotEmpty() }?.let { feed(Text.normalize(it)) }
 
     /** Hiçbir kalıba uymayan cümle için en olası işi tahmin eder (anahtar sözcüklerle). Hiç ipucu yoksa null. */
     fun guess(text: String): List<Command>? {
@@ -260,6 +298,7 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
             if (k != null && k in 1..30) return listOf(Command("click_nth", k.toString()))
         }
         MEDIA[n]?.let { return listOf(Command("media", it)) }
+        zoneTap(t0 = n)?.let { return listOf(Command("tap_zone", it)) }
         when (n) {
             "sağa kaydır", "sağa kaydır ekranı", "ekranı sağa kaydır", "sağa geç" -> return listOf(Command("scroll", "right"))
             "sola kaydır", "ekranı sola kaydır", "sola geç" -> return listOf(Command("scroll", "left"))

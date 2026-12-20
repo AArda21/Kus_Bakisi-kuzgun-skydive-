@@ -10,7 +10,8 @@ object Whisper {
     private val MODELS = listOf("whisper-large-v3-turbo", "whisper-large-v3")
     private var mi = 0
     /** Sık geçen sözcükler: tanımayı bu yöne çeker. */
-    private const val HINT = "Kuş Bakışı. YouTube, Shorts, TikTok, Instagram, Reels, WhatsApp, Spotify, kaydır, sağa kaydır, sola kaydır, sonraki video, dur, aç, kapat, geri, ana ekran, sesi kıs, sesi aç, tıkla, ekranda ne var."
+    /** Doğal cümle: virgül listesi gürültüde "kaydır, dur" uydurmasına yol açıyordu. */
+    private const val HINT = "Telefonuma Türkçe komut veriyorum, mesela YouTube Shorts'u aç ya da TikTok'ta sonraki videoya geç."
 
     fun transcribe(wav: ByteArray, key: String): String? {
         if (key.isBlank()) return null
@@ -32,7 +33,7 @@ object Whisper {
             c.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
             DataOutputStream(c.outputStream).use { o ->
                 fun field(n: String, v: String) { o.writeBytes("--$boundary\r\nContent-Disposition: form-data; name=\"$n\"\r\n\r\n"); o.write(v.toByteArray()); o.writeBytes("\r\n") }
-                field("model", model); field("language", "tr"); field("response_format", "json"); field("temperature", "0"); field("prompt", HINT)
+                field("model", model); field("language", "tr"); field("response_format", "verbose_json"); field("temperature", "0"); field("prompt", HINT)
                 o.writeBytes("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"ses.wav\"\r\nContent-Type: audio/wav\r\n\r\n")
                 o.write(wav); o.writeBytes("\r\n--$boundary--\r\n")
             }
@@ -41,6 +42,11 @@ object Whisper {
                 NetLog.last = "Ses tanıma HTTP ${c.responseCode}: " + (c.errorStream?.bufferedReader()?.readText() ?: "").take(140); null
             } else {
                 val body = c.inputStream.bufferedReader().readText()
+                // Konuşma yoksa (no_speech_prob yüksek) ya da çok güvensizse at: video sesi/gürültü uydurmaları.
+                val noSpeech = Regex("\"no_speech_prob\"\\s*:\\s*([0-9.eE+-]+)").findAll(body).map { it.groupValues[1].toDoubleOrNull() ?: 0.0 }.toList()
+                val logp = Regex("\"avg_logprob\"\\s*:\\s*([0-9.eE+-]+)").findAll(body).map { it.groupValues[1].toDoubleOrNull() ?: 0.0 }.toList()
+                if (noSpeech.isNotEmpty() && noSpeech.all { it > 0.6 }) return ""
+                if (logp.isNotEmpty() && logp.average() < -1.0) return ""
                 Regex("\"text\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(body)?.groupValues?.get(1)
                     ?.replace(Regex("\\\\u([0-9a-fA-F]{4})")) { it.groupValues[1].toInt(16).toChar().toString() }
                     ?.replace("\\n", " ")?.replace("\\\"", "\"")?.replace("\\\\", "\\")

@@ -82,6 +82,15 @@ class PrefsUsage(ctx: Context) : com.kusbakisi.core.UsageStore {
     override fun clear() { sp.edit().remove("items").apply() }
 }
 
+class PrefsFacts(ctx: Context) : com.kusbakisi.core.FactStore {
+    private val sp = ctx.getSharedPreferences("kus_facts", Context.MODE_PRIVATE)
+    private val mem = com.kusbakisi.core.MemoryFacts().also { m -> val a = JSONArray(sp.getString("f", "[]")); for (i in 0 until a.length()) m.add(a.getString(i)) }
+    private fun save() = sp.edit().putString("f", JSONArray(mem.all()).toString()).apply()
+    override fun all() = mem.all()
+    override fun add(text: String) = mem.add(text).also { if (it) save() }
+    override fun remove(query: String) = mem.remove(query).also { if (it > 0) save() }
+}
+
 class PrefsWorkflows(ctx: Context) : com.kusbakisi.core.WorkflowStore {
     private val sp = ctx.getSharedPreferences("kus_modes", Context.MODE_PRIVATE)
     override fun names() = sp.all.keys.sorted()
@@ -146,7 +155,10 @@ class MainActivity : Activity() {
         Brain.onLive = { s -> if (s == null) { if (!listening) live.visibility = View.GONE } else { live.text = s; live.visibility = View.VISIBLE } }
         Brain.dialogAsker = ::dialog
         handsSwitch.isChecked = ListenService.running || handsFreeLocal
+        if (intent?.getBooleanExtra("listen", false) == true) { intent.removeExtra("listen"); ui.postDelayed({ micPressed() }, 300) }
     }
+
+    override fun onNewIntent(i: Intent?) { super.onNewIntent(i); setIntent(i) }
 
     override fun onPause() {
         super.onPause()
@@ -286,8 +298,28 @@ class MainActivity : Activity() {
                 for ((f, k) in listOf(g to "gemini_key", q to "groq_key")) { val raw = f.text.toString(); if (raw.isNotEmpty()) e.putString(k, raw.trim()) }
                 e.apply(); refreshStatus(); Brain.note("Kaydedildi.")
             }
-            .setNeutralButton("Erişilebilirlik") { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            .setNeutralButton("Diğer izinler…") { _, _ -> permissions() }
             .setNegativeButton("Kapat", null).show()
+    }
+
+    private fun permissions() {
+        val bubbleOn = prefs.getBoolean("bubble", true)
+        val items = arrayOf(
+            (if (KusService.instance != null) "✓ " else "• ") + "Telefon kontrolü (Erişilebilirlik)",
+            (if (MediaWatch.granted(this)) "✓ " else "• ") + "Video bitişi (bildirim erişimi — yalnızca video konumu okunur)",
+            (if (bubbleOn) "✓ " else "• ") + "Ekranda yüzen Kuş düğmesi (dokun: dinle, uzun bas: dur)",
+            "Xiaomi/MIUI: arka planda çalışma izinleri")
+        AlertDialog.Builder(this).setTitle("İzinler ve ayarlar").setItems(items) { _, w ->
+            when (w) {
+                0 -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                1 -> startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                2 -> { prefs.edit().putBoolean("bubble", !bubbleOn).apply(); KusService.instance?.showBubble(!bubbleOn); Brain.note(if (bubbleOn) "Yüzen düğme kapatıldı." else "Yüzen düğme açıldı.") }
+                3 -> {
+                    Brain.note("Xiaomi'de: Uygulama bilgisi → Otomatik başlatma: AÇIK; Pil tasarrufu: Kısıtlama yok; Diğer izinler → \"Arka planda açılır pencere göster\": AÇIK. Son uygulamalarda Kuş Bakışı'nı aşağı çekip kilitle.")
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")))
+                }
+            }
+        }.setNegativeButton("Kapat", null).show()
     }
 
     // ---------------------------------------------------------------- dinleme

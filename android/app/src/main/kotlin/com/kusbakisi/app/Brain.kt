@@ -60,7 +60,7 @@ object Brain {
         controller = Controller(router, PhonePlatform(app, router), PrefsNotes(app), scope, ::ask, ::say,
             speak = ::speak, usage = PrefsUsage(app), workflows = PrefsWorkflows(app),
             planner = ChainPlanner(listOf(GeminiPlanner({ key("gemini_key") }), LlmPlanner({ key("groq_key") }))),
-            agentModel = GroqChat({ key("groq_key") }))
+            agentModel = GroqChat({ key("groq_key") }), facts = PrefsFacts(app))
     }
 
     private fun post(mine: Boolean, text: String) = ui.post {
@@ -74,29 +74,53 @@ object Brain {
 
     fun speak(msg: String) = ui.post {
         echo.spoke(msg, System.currentTimeMillis())
+        val t = tts ?: return@post
         speaking = true
-        tts?.speak(msg.take(220), TextToSpeech.QUEUE_FLUSH, null, "kus${System.nanoTime()}")
+        val r = t.speak(msg.take(220), TextToSpeech.QUEUE_FLUSH, null, "kus${System.nanoTime()}")
+        if (r != TextToSpeech.SUCCESS) speaking = false
+        // Güvence: seslendirme takılırsa mikrofon sonsuza kadar sağır kalmasın.
+        ui.removeCallbacks(unstick); ui.postDelayed(unstick, 1500L + msg.take(220).length * 80L)
     }
+    private val unstick = Runnable { if (tts?.isSpeaking != true) speaking = false }
 
     fun stopSpeaking() { tts?.stop(); speaking = false }
 
     /** Mikrofondan gelen yazı: önce süz, yankıysa at, onay bekleniyorsa evet/hayır say. */
     fun heard(raw: String?) = ui.post {
         val t = Speech.clean(raw) ?: return@post
-        if (!router.isStop(t) && echo.isEcho(t, System.currentTimeMillis())) return@post
+        // Önce: onay cevabı ve "dur" (bunlar az önce söylediğimiz soruya benzese de yankı sayılmaz).
         pendingConfirm?.takeIf { it.isActive }?.let { d -> Speech.yesNo(t)?.let { post(true, t); d.complete(it); return@post } }
+        if (!router.isStop(t) && echo.isEcho(t, System.currentTimeMillis())) return@post
+        beep()
         send(t)
     }
+
+    private val tone by lazy { try { android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 35) } catch (_: Exception) { null } }
+    private fun beep() { try { tone?.startTone(android.media.ToneGenerator.TONE_PROP_ACK, 90) } catch (_: Exception) {} }
+
+    /** Her şeyi durdur (yüzen düğmeye uzun basma, bildirim, DUR). */
+    fun stopAll() = ui.post { send("dur") }
+
+    /** Kuş düğmesi / erişilebilirlik kısayolu: tek seferlik dinle. */
+    fun pushToTalk(ctx: Context) {
+        stopSpeaking()
+        if (key("groq_key").isNotBlank()) ListenService.once(ctx)
+        else ctx.startActivity(android.content.Intent(ctx, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("listen", true))
+    }
+
+    fun bubble(state: String) { KusService.instance?.bubbleState(state) }
 
     fun send(text: String) {
         val t = text.trim(); if (t.isEmpty()) return
         post(true, t)
         if (router.isStop(t)) { controller.stop(); current?.cancel(); stopSpeaking(); say("Durdum."); return }
+        if (busy && controller.agentRunning) { controller.correct(t); note("(Not aldım, işe ekliyorum.)"); return }
         current?.cancel()
         val thinking = Runnable { onLive?.invoke("Düşünüyorum…") }
         ui.postDelayed(thinking, 400)
         current = scope.launch {
-            try { controller.handle(t) } finally { ui.removeCallbacks(thinking); live(null) }
+            bubble("work")
+            try { controller.handle(t) } finally { ui.removeCallbacks(thinking); live(null); bubble("idle") }
         }
     }
 

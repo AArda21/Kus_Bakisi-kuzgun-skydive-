@@ -4,6 +4,17 @@ import java.util.Locale
 
 data class Command(val verb: String, val arg: String = "")
 
+/** Ekrandaki bir öğe: yazısı, türü (düğme/alan/liste/resim…), 3x3 konumu (sağ-üst, orta, alt…). Yalnız yerelde ve trainsOnData=false modele. */
+data class UiItem(val label: String, val role: String = "", val zone: String = "", val clickable: Boolean = true, val scrollable: Boolean = false)
+
+object Zones {
+    /** row 0..2 (üst/orta/alt), col 0..2 (sol/orta/sağ) -> "sağ-üst", "üst", "orta", "sol" … */
+    fun of(row: Int, col: Int): String {
+        val r = listOf("üst", "orta", "alt")[row.coerceIn(0, 2)]; val c = listOf("sol", "orta", "sağ")[col.coerceIn(0, 2)]
+        return when { r == "orta" && c == "orta" -> "orta"; c == "orta" -> r; r == "orta" -> c; else -> "$c-$r" }
+    }
+}
+
 data class StepResult(val ok: Boolean, val detail: String = "")
 
 enum class Action { ALLOW, CONFIRM, DENY }

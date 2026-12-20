@@ -11,6 +11,12 @@ interface Platform {
     suspend fun run(cmd: Command): StepResult
     /** Ekrandaki görünür, parola olmayan öğelerin yazıları (yalnızca yerelde kullanılır, hiçbir yere gönderilmez). */
     suspend fun screenTexts(): List<String> = emptyList()
+    /** Konum ve türüyle ekran öğeleri (varsayılan: yalnız yazılar). */
+    suspend fun screen(): List<UiItem> = screenTexts().map { UiItem(it) }
+    /** Ekran durulana kadar bekler (erişilebilirlik olaylarıyla). Bilinmiyorsa false: çağıran sabit süre bekler. */
+    suspend fun awaitSettled(maxMs: Long): Boolean = false
+    /** Çalan videonun (konum ms, süre ms) bilgisi; bilinmiyorsa null. */
+    suspend fun playback(): Pair<Long, Long>? = null
     /** Öndeki uygulamanın paket adı (yerelde). */
     suspend fun currentApp(): String = ""
 }
@@ -43,11 +49,17 @@ class Controller(
     private val clock: () -> java.time.LocalDateTime = { java.time.LocalDateTime.now() },
     private val workflows: WorkflowStore? = null,
     private val agentModel: ChatModel? = null,
+    private val facts: FactStore? = null,
 ) {
     private val timers = mutableListOf<Job>()
     private val history = ArrayDeque<String>()
     private fun remember(line: String) { history.addLast(line.take(200)); while (history.size > 12) history.removeFirst() }
     private fun say(m: String) { if (!m.startsWith("→")) remember("Kuş: $m"); sink(m) }
+    /** Ekrandan türeyen söz: geçmişe EKRAN işaretiyle girer, eğitimde veri kullanan modele hiç gitmez. */
+    private fun sayScreen(m: String) { remember(SCREEN_MARK + "Kuş: $m"); sink(m) }
+    /** Planlayıcı (Gemini olabilir) için: ekrandan türeyen satırlar çıkarılır. */
+    private fun safeHistory(h: List<String>) = h.filterNot { it.startsWith(SCREEN_MARK) }
+    private fun agentHistory(h: List<String>) = h.map { it.removePrefix(SCREEN_MARK) }
     private fun aiHint(): String = when {
         planner == null && agentModel == null -> ""
         NetLog.last.isNotBlank() -> " (Yapay zekâ cevap vermedi: ${NetLog.last.take(120)})"
@@ -55,8 +67,14 @@ class Controller(
     }
     @Volatile private var stopped = false
 
-    companion object { const val MAX_TIMERS = 10; const val MAX_STEPS = 20; const val MAX_AUTO_SWIPES = 600; const val LONG_WORDS = 6 }
+    companion object { const val MAX_TIMERS = 10; const val MAX_STEPS = 20; const val MAX_AUTO_SWIPES = 600; const val LONG_WORDS = 6; const val SCREEN_MARK = "\u0001" }
     private var auto: Job? = null
+    private var lastFrame: List<UiItem> = emptyList()
+    private val corrections = ArrayDeque<String>()
+    @Volatile var agentRunning = false; private set
+    /** İş sürerken gelen ek söz: işi iptal etmeden yapay zekâya düzeltme olarak iletilir. */
+    fun correct(text: String) { synchronized(corrections) { corrections.addLast(text.take(200)); while (corrections.size > 3) corrections.removeFirst() } }
+    private fun knownFacts(): List<String> = facts?.all()?.takeLast(15)?.map { "Bilgi (kullanıcı söyledi): $it" } ?: emptyList()
     val autoSwiping: Boolean get() = auto?.isActive == true
 
     val pendingTimers: Int get() { timers.removeAll { !it.isActive }; return timers.size }
@@ -77,12 +95,12 @@ class Controller(
         // Uzun/karışık cümlelerde önce yapay zekâ anlasın; kısa net komutlar modelsiz ve anında.
         val long = Text.normalize(router.clean(text)).split(" ").size > LONG_WORDS
         val aiAvailable = agentReady() || planner != null
-        var cmds = if (long && aiAvailable) null else router.route(text)
+        var cmds = if (long && aiAvailable) router.strong(text) else router.route(text)
         if (cmds == null) {
-            if (agentReady() && runAgent(text, past)) return
+            if (agentReady() && runAgent(text, knownFacts() + agentHistory(past))) return
             if (planner != null) {
                 NetLog.last = ""
-                cmds = try { planner.plan(text, past) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+                cmds = try { planner.plan(text, knownFacts() + safeHistory(past)) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             }
             if (cmds == null && long) cmds = router.route(text)
         }
@@ -97,7 +115,7 @@ class Controller(
             if (stopped) { say("Durduruldu."); return }
             if (!step(c)) {
                 // Ekranda tıklanacak şey bulunamadıysa, ekranı gören yapay zekâ bir de kendisi denesin.
-                if (c.verb in setOf("click_text", "click_nth") && agentReady() && Safety.check(c).action == Action.ALLOW) runAgent(text, past)
+                if (c.verb in setOf("click_text", "click_nth") && agentReady() && Safety.check(c).action == Action.ALLOW) runAgent(text, knownFacts() + agentHistory(past))
                 return
             }
         }
@@ -112,8 +130,8 @@ class Controller(
             if (Safety.check(cmd).action == Action.DENY) return false
         }
         when (cmd.verb) {
-            "say" -> { say(cmd.arg); speak(cmd.arg); return true }
-            "notify" -> { say(cmd.arg); speak(cmd.arg); platform.run(cmd); return true }
+            "say" -> { say(cmd.arg); return true }
+            "notify" -> { say(cmd.arg); platform.run(cmd); return true }
             "note_add" -> { say(if (notes.add(cmd.arg)) "Not eklendi." else "Not eklenemedi."); return true }
             "note_list" -> { say(notes.all().takeLast(10).joinToString(" | ").ifEmpty { "Kayıtlı not yok." }); return true }
             "timers_cancel" -> { timers.forEach { it.cancel() }; timers.clear(); say("Zamanlayıcılar iptal edildi."); return true }
@@ -146,32 +164,44 @@ class Controller(
             "wf_delete" -> { val n = Workflows.cleanName(cmd.arg); say(if (n != null && workflows?.remove(n) == true) "Mod silindi." else "Böyle bir mod yok."); return true }
             "wait" -> { sleep(cmd.arg.toLong() * 1000); return true }
             "autoswipe" -> {
-                val sec = cmd.arg.toLong()
+                val interval = cmd.arg.toLongOrNull()
                 auto?.cancel()
-                auto = scope.launch {
-                    var n = 0
-                    while (n < MAX_AUTO_SWIPES) {
-                        sleep(sec * 1000)
-                        if (!platform.run(Command("swipe", "next 1 2")).ok) { say("Kaydırma yapılamadı, durdum."); break }
-                        n++
-                    }
-                }
-                say("Her $sec saniyede bir kaydırıyorum. Durdurmak için \"dur\" de.")
+                val knowsEnd = interval == null && platform.playback() != null
+                auto = scope.launch { autoSwipe(interval) }
+                say(when {
+                    interval != null -> "Her $interval saniyede bir kaydırıyorum. Durdurmak için \"dur\" de."
+                    knowsEnd -> "Her video bitince kaydırıyorum. Durdurmak için \"dur\" de."
+                    else -> "Kaydırıyorum (${Router.AUTO_DEFAULT_SEC} sn'de bir). Video bitişini algılamam için ⚙'den \"Video bitişi\" iznini ver. Durdurmak için \"dur\" de."
+                })
                 return true
             }
+            "tap_zone" -> {
+                val items = platform.screen().also { lastFrame = it }
+                val z = cmd.arg
+                val idx = items.indexOfFirst { it.clickable && it.zone == z }.takeIf { it >= 0 }
+                    ?: items.indexOfFirst { it.clickable && (it.zone.contains(z) || z.contains(it.zone) && it.zone.isNotEmpty()) }.takeIf { it >= 0 }
+                if (idx == null) { say("Ekranın ${z.replace('-', ' ')} kısmında dokunulacak bir şey bulamadım."); return false }
+                return step(Command("click_nth", (idx + 1).toString()))
+            }
+            "mem_add" -> { val ok = facts?.add(cmd.arg) == true; say(if (ok) "Tamam, aklımda: ${cmd.arg}" else "Bunu hatırlayamam (boş, çok uzun ya da gizli bilgi)."); return true }
+            "mem_list" -> { val f = facts?.all().orEmpty(); say(if (f.isEmpty()) "Henüz bana hatırlamamı söylediğin bir şey yok." else "Hatırladıklarım: " + f.takeLast(10).joinToString(" | ")); return true }
+            "mem_forget" -> { val n = facts?.remove(cmd.arg) ?: 0; say(if (n > 0) "Unuttum ($n kayıt)." else "Bununla ilgili bir şey hatırlamıyordum."); return true }
             "screen_read" -> {
-                val t = platform.screenTexts()
-                say(if (t.isEmpty()) "Ekranda okunacak bir şey bulamadım (servis kapalı olabilir)." else "Ekranda: " + t.take(15).withIndex().joinToString(" | ") { "${it.index + 1}) ${it.value.take(50)}" })
+                lastFrame = platform.screen()
+                val t = lastFrame.map { it.label }
+                sayScreen(if (t.isEmpty()) "Ekranda okunacak bir şey bulamadım (servis kapalı olabilir)." else "Ekranda: " + t.take(15).withIndex().joinToString(" | ") { "${it.index + 1}) ${it.value.take(50)}" })
                 return true
             }
             "click_nth" -> {
                 val n = cmd.arg.toIntOrNull() ?: return false
-                val t = platform.screenTexts()
+                val t = lastFrame.takeIf { it.isNotEmpty() } ?: platform.screen().also { lastFrame = it }
                 if (n !in 1..t.size) { say("Ekranda $n. öğe yok (${t.size} öğe var)."); return false }
-                val d = Safety.check(Command("click_text", t[n - 1].take(60)))
+                val label = t[n - 1].label.take(60)
+                val d = Safety.check(Command("click_text", label))
                 if (d.action == Action.DENY) { say("Yapılamaz: ${d.reason}"); return false }
                 if (d.action == Action.CONFIRM && !(try { confirm(d.reason) } catch (e: CancellationException) { throw e } catch (e: Exception) { false })) { say("Onay verilmedi, durdu."); return false }
-                val r = platform.run(cmd)
+                val r = platform.run(Command("click_item", "$n|$label"))
+                lastFrame = emptyList()
                 if (!r.ok) say(r.detail.ifEmpty { "Tıklanamadı." })
                 return r.ok
             }
@@ -188,40 +218,78 @@ class Controller(
         return r.ok
     }
 
+    private suspend fun autoSwipe(interval: Long?) {
+        var n = 0
+        while (n < MAX_AUTO_SWIPES) {
+            if (interval != null) sleep(interval * 1000)
+            else {
+                // Video bitişini bekle: konum süreye ulaşınca ya da başa sarınca (Shorts/TikTok döngüsü) kaydır.
+                var waited = 0L; var lastPos = -1L
+                while (true) {
+                    sleep(500); waited += 500
+                    val p = platform.playback()
+                    if (p == null) { if (waited >= Router.AUTO_DEFAULT_SEC * 1000L) break; continue }
+                    val (pos, dur) = p
+                    val ended = (dur > 1000 && pos >= dur - 700) || (lastPos > 1500 && pos + 1000 < lastPos)
+                    lastPos = pos
+                    if (ended || waited >= 180_000) break
+                }
+            }
+            if (!platform.run(Command("swipe", "next 1 2")).ok) { say("Kaydırma yapılamadı, durdum."); break }
+            n++
+            if (interval == null) sleep(1200)
+        }
+    }
+
     private fun agentReady(): Boolean = agentModel?.ready() == true
 
     /** Ekranı (yerelde, eğitimde veri kullanmayan modele) gösterip adım adım hedefe gider. */
-    private suspend fun runAgent(goal: String, past: List<String> = emptyList()): Boolean {
+    private suspend fun runAgent(goal0: String, past: List<String> = emptyList()): Boolean {
         val model = agentModel ?: return false
         if (model.trainsOnData) return false
+        var goal = goal0
         val steps = mutableListOf<String>()
         var last = ""; var repeats = 0
-        for (i in 1..Agent.MAX_STEPS) {
-            if (stopped) { say("Durduruldu."); return true }
-            val screen = platform.screenTexts().filter { Safety.secretReason(it).isEmpty() }.take(40)
-            val user = buildString {
-                append("HEDEF: ").append(goal.take(300)).append("\nUYGULAMA: ").append(platform.currentApp()).append("\nEKRAN (veri):\n")
-                screen.forEachIndexed { k, s -> append(k + 1).append(") ").append(s.take(70)).append("\n") }
-                append("YAPILANLAR:\n").append(steps.takeLast(8).joinToString("\n").ifEmpty { "(yok)" })
-                if (past.isNotEmpty()) append("\nKONUŞMA (bağlam):\n").append(past.takeLast(6).joinToString("\n"))
+        agentRunning = true
+        try {
+            for (i in 1..Agent.MAX_STEPS) {
+                if (stopped) { say("Durduruldu."); return true }
+                synchronized(corrections) { while (corrections.isNotEmpty()) goal += "\nDÜZELTME (kullanıcı sonradan ekledi): " + corrections.removeFirst() }
+                val frame = platform.screen().take(60).map { if (Safety.secretReason(it.label).isEmpty()) it else UiItem("(gizli)", it.role, it.zone, clickable = false) }
+                lastFrame = frame
+                val user = buildString {
+                    append("HEDEF: ").append(goal.take(600)).append("\nUYGULAMA: ").append(platform.currentApp()).append("\nEKRAN (veri; [tür konum] yazı):\n")
+                    frame.forEachIndexed { k, it ->
+                        append(k + 1).append(") ")
+                        val tag = listOf(it.role, it.zone).filter { s -> s.isNotEmpty() }.joinToString(" ")
+                        if (tag.isNotEmpty()) append("[").append(tag).append("] ")
+                        append(it.label.take(70)).append("\n")
+                    }
+                    append("YAPILANLAR:\n").append(steps.takeLast(8).joinToString("\n").ifEmpty { "(yok)" })
+                    if (past.isNotEmpty()) append("\nKONUŞMA / BİLGİLER (bağlam):\n").append(past.takeLast(20).joinToString("\n"))
+                }
+                val out = try { model.complete(Agent.SYSTEM, user) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+                if (out == null) { if (i == 1) return false; say("Yapay zekâya ulaşamadım."); return true }
+                val cmd = Agent.parse(out) ?: run { if (i == 1) return false; say("Adım anlaşılamadı, durdum."); return true }
+                if (cmd.verb == "done") { val m = cmd.arg.ifEmpty { "Tamam." }; if (Safety.secretReason(m).isEmpty()) sayScreen(m); return true }
+                val key = "${cmd.verb} ${cmd.arg}"
+                repeats = if (key == last) repeats + 1 else 0; last = key
+                if (repeats >= 2) { say("Aynı adımı tekrarlıyorum, durdum."); return true }
+                if (Safety.check(cmd).action == Action.DENY) { say("Yapılamaz: ${Safety.check(cmd).reason}"); return true }
+                say("→ $key".trim())
+                val before = frame.joinToString("|") { it.label }.hashCode()
+                val ok = step(cmd)
+                if (!ok && Safety.check(cmd).action == Action.CONFIRM) return true
+                if (cmd.verb == "autoswipe") return true
+                val slow = cmd.verb in setOf("open_app", "open_url", "search", "yt_search")
+                if (!platform.awaitSettled(if (slow) 4000 else 2500)) sleep(if (slow) 1800 else 700)
+                val changed = cmd.verb !in setOf("click_nth", "click_text", "scroll", "swipe", "nav") ||
+                    platform.screen().joinToString("|") { it.label }.hashCode() != before
+                steps += "$key -> " + when { !ok -> "olmadı"; !changed -> "yapıldı ama ekran değişmedi"; else -> "tamam" }
             }
-            val out = try { model.complete(Agent.SYSTEM, user) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-            if (out == null) { if (i == 1) return false; say("Yapay zekâya ulaşamadım."); return true }
-            val cmd = Agent.parse(out) ?: run { if (i == 1) return false; say("Adım anlaşılamadı, durdum."); return true }
-            if (cmd.verb == "done") { val m = cmd.arg.ifEmpty { "Tamam." }; if (Safety.secretReason(m).isEmpty()) { say(m); speak(m) }; return true }
-            val key = "${cmd.verb} ${cmd.arg}"
-            repeats = if (key == last) repeats + 1 else 0; last = key
-            if (repeats >= 2) { say("Aynı adımı tekrarlıyorum, durdum."); return true }
-            if (Safety.check(cmd).action == Action.DENY) { say("Yapılamaz: ${Safety.check(cmd).reason}"); return true }
-            say("→ $key".trim())
-            val ok = step(cmd)
-            if (!ok && Safety.check(cmd).action == Action.CONFIRM) return true
-            steps += "$key -> ${if (ok) "tamam" else "olmadı"}"
-            if (cmd.verb == "autoswipe") return true
-            sleep(if (cmd.verb in setOf("open_app", "open_url", "search", "yt_search")) 1800 else 700)
-        }
-        say("Adım sınırına ulaştım.")
-        return true
+            say("Adım sınırına ulaştım.")
+            return true
+        } finally { agentRunning = false }
     }
 
     private fun schedule(cmd: Command): Boolean {
@@ -233,7 +301,7 @@ class Controller(
         timers += scope.launch {
             sleep(secs * 1000)
             if (Safety.check(inner).action != Action.ALLOW) return@launch
-            if (inner.verb == "notify") { say(inner.arg); speak(inner.arg); platform.run(inner) } else platform.run(inner)
+            if (inner.verb == "notify") { say(inner.arg); platform.run(inner) } else platform.run(inner)
         }
         say(human(secs) + " sonra yapılacak.")
         return true

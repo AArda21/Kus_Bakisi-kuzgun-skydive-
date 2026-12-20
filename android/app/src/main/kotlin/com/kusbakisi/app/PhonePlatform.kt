@@ -23,6 +23,9 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
     private val noService = StepResult(false, "Erişilebilirlik servisi kapalı: Ayarlar > Erişilebilirlik > Kuş Bakışı'nı aç")
 
     override suspend fun screenTexts(): List<String> = withContext(Dispatchers.Main) { KusService.instance?.screenTexts() ?: emptyList() }
+    override suspend fun screen(): List<com.kusbakisi.core.UiItem> = withContext(Dispatchers.Main) { KusService.instance?.screenItems() ?: emptyList() }
+    override suspend fun awaitSettled(maxMs: Long): Boolean = KusService.instance?.awaitSettled(maxMs) ?: false
+    override suspend fun playback(): Pair<Long, Long>? = withContext(Dispatchers.Default) { MediaWatch.playback(ctx, KusService.instance?.currentApp()) }
     override suspend fun currentApp(): String = withContext(Dispatchers.Main) { KusService.instance?.currentApp().orEmpty() }
 
     override suspend fun run(cmd: Command): StepResult = withContext(Dispatchers.Main) {
@@ -40,6 +43,10 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
             "volume" -> volume(a)
             "scroll" -> KusService.instance?.let { StepResult(it.swipe(when (a) { "down" -> "up"; "up" -> "down"; else -> a }), "Kaydırılamadı") } ?: noService
             "click_nth" -> KusService.instance?.let { StepResult(it.clickIndex(a.toInt()), "Ekrandaki $a. öğeye tıklanamadı") } ?: noService
+            "click_item" -> KusService.instance?.let {
+                val n = a.substringBefore("|").toIntOrNull() ?: 0; val label = a.substringAfter("|")
+                StepResult(it.clickItem(n, label), "'$label' ekranda bulunamadı")
+            } ?: noService
             "torch" -> torch(a == "on")
             "alarm" -> alarm(a)
             "swipe" -> swipe(a)
@@ -69,20 +76,37 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
     private fun view(url: String): StepResult = try { start(Intent(Intent.ACTION_VIEW, Uri.parse(url))); StepResult(true) }
     catch (e: Exception) { StepResult(false, "Adres açılamadı") }
 
-    private fun openApp(name: String): StepResult {
-        val want = Text.fold(name)
-        if (want in setOf("ayarlar", "ayar")) return StepResult(start(Intent(Settings.ACTION_SETTINGS)))
-        if (want == "kamera") return StepResult(start(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)))
+    private var apps: List<Pair<android.content.pm.ResolveInfo, String>>? = null
+    private var appsAt = 0L
+    private fun appList(): List<Pair<android.content.pm.ResolveInfo, String>> {
+        val now = System.currentTimeMillis()
+        apps?.takeIf { now - appsAt < 60_000 }?.let { return it }
         val pm = ctx.packageManager
         val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = pm.queryIntentActivities(main, 0).map { it to Text.fold(it.loadLabel(pm).toString()) }
-        val hit = apps.firstOrNull { it.second == want }
-            ?: apps.firstOrNull { it.second.startsWith(want) }
-            ?: apps.firstOrNull { it.second.contains(want) }
-        if (hit != null) {
-            val ai = hit.first.activityInfo
-            start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(ai.packageName, ai.name))
-            return StepResult(true)
+        return pm.queryIntentActivities(main, 0).map { it to Text.fold(it.loadLabel(pm).toString()) }.also { apps = it; appsAt = now }
+    }
+
+    /** "instagrama", "youtubeu", "whatsappı" gibi ekli adlar için ek düşürülmüş adaylar. */
+    private fun variants(want: String): List<String> {
+        val out = mutableListOf(want)
+        for (suf in listOf("nin", "nın", "nun", "nün", "yi", "yı", "yu", "yü", "ya", "ye", "na", "ne", "da", "de", "a", "e", "i", "ı", "u", "ü"))
+            if (want.length > suf.length + 2 && want.endsWith(Text.fold(suf))) out += want.dropLast(suf.length)
+        return out.distinct()
+    }
+
+    private fun openApp(name: String): StepResult {
+        val want0 = Text.fold(name)
+        if (want0 in setOf("ayarlar", "ayar")) return StepResult(start(Intent(Settings.ACTION_SETTINGS)))
+        if (want0 == "kamera") return StepResult(start(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)))
+        val list = appList()
+        for (want in variants(want0)) {
+            val hit = list.firstOrNull { it.second == want } ?: list.firstOrNull { it.second.startsWith(want) }
+                ?: list.firstOrNull { it.second.replace(" ", "") == want.replace(" ", "") } ?: list.firstOrNull { it.second.contains(want) }
+            if (hit != null) {
+                val ai = hit.first.activityInfo
+                start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(ai.packageName, ai.name))
+                return StepResult(true)
+            }
         }
         Router.SITES[Text.normalize(name)]?.let { return view(it) }
         return StepResult(false, "'$name' adlı uygulama bulunamadı")

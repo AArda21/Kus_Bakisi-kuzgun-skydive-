@@ -58,7 +58,10 @@ object Safety {
                 "enter" -> Decision(Action.CONFIRM, "Enter tuşu (bazı uygulamalarda mesajı gönderebilir)")
                 else -> deny("geçersiz gezinme")
             }
-            "autoswipe" -> if (a.toIntOrNull() in 2..600) allow() else deny("otomatik kaydırma aralığı 2-600 sn")
+            "autoswipe" -> if (a == "end" || a.toIntOrNull() in 2..600) allow() else deny("otomatik kaydırma: end ya da 2-600 sn")
+            "tap_zone" -> if (a in setOf("sol-üst", "üst", "sağ-üst", "sol", "orta", "sağ", "sol-alt", "alt", "sağ-alt")) allow() else deny("geçersiz konum")
+            "mem_add" -> if (a.isEmpty() || a.length > 200 || secretReason(a).isNotEmpty()) deny("bu bilgi hatırlanamaz (gizli ya da geçersiz)") else allow()
+            "mem_list", "mem_forget" -> allow()
             "wait" -> if (a.toIntOrNull() in 1..10) allow() else deny("bekleme 1-10 sn")
             "torch" -> if (a == "on" || a == "off") allow() else deny("fener: on|off")
             "alarm" -> if (Regex("([01]\\d|2[0-3]):[0-5]\\d").matches(a)) allow() else deny("alarm saati geçersiz")

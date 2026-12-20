@@ -23,6 +23,8 @@ class ListenService : Service() {
     companion object {
         @Volatile var running = false; private set
         fun start(ctx: Context) = ctx.startForegroundService(Intent(ctx, ListenService::class.java))
+        /** Tek cümle dinle, sonra kapan (Kuş düğmesi / kısayol). Sürekli dinleme açıksa zaten dinliyordur. */
+        fun once(ctx: Context) { if (!running) ctx.startForegroundService(Intent(ctx, ListenService::class.java).setAction("once")) }
         fun stop(ctx: Context) = ctx.stopService(Intent(ctx, ListenService::class.java))
     }
 
@@ -38,24 +40,27 @@ class ListenService : Service() {
         nm.createNotificationChannel(NotificationChannel("kus_listen", "Kuş Bakışı dinliyor", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, ListenService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(this, "kus_listen").setContentTitle("Kuş Bakışı dinliyor")
+        val n = Notification.Builder(this, "kus_listen").setContentTitle(if (intent?.action == "once") "Kuş Bakışı seni dinliyor" else "Kuş Bakışı dinliyor")
             .setContentText("Konuş: “kaydır”, “geri”, “dur”…").setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(open).addAction(Notification.Action.Builder(null, "Durdur", stop).build()).setOngoing(true).build()
         startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        if (job?.isActive != true) job = scope.launch { loop() }
-        running = true
-        return START_STICKY
+        val single = intent?.action == "once"
+        if (job?.isActive != true) job = scope.launch { loop(single) }
+        running = intent?.action != "once"
+        return if (intent?.action == "once") START_NOT_STICKY else START_STICKY
     }
 
-    private suspend fun loop() {
+    private suspend fun loop(single: Boolean = false) {
         val cap = VoiceCapture()
         var warned = false
         try {
             while (scope.isActive) {
                 val key = Brain.key("groq_key")
                 if (key.isBlank()) { Brain.note("Arka planda dinleme için ⚙ Ayarlar'a Groq anahtarı gir."); break }
-                Brain.live(if (Brain.busy) null else "Dinliyorum…")
-                val wav = cap.nextUtterance(pause = { Brain.speaking }, cancelled = { !scope.isActive }, onStart = { Brain.live("…") }) ?: continue
+                Brain.live(if (Brain.busy) null else "Dinliyorum…"); Brain.bubble("listen")
+                val wav = cap.nextUtterance(pause = { Brain.speaking }, cancelled = { !scope.isActive }, onStart = { Brain.live("…") }, maxMs = 15_000)
+                Brain.bubble("idle")
+                if (wav == null) { if (single) break else continue }
                 Brain.live("Anlıyorum…")
                 val text = Whisper.transcribe(wav, key)
                 if (text == null) {
@@ -65,11 +70,12 @@ class ListenService : Service() {
                 warned = false
                 Brain.live(null)
                 Brain.heard(text)
+                if (single) break
                 delay(200)
             }
         } catch (e: SecurityException) {
             Brain.note("Mikrofon izni yok.")
-        } finally { cap.release(); Brain.live(null) }
+        } finally { cap.release(); Brain.live(null); Brain.bubble("idle") }
         stopSelf()
     }
 

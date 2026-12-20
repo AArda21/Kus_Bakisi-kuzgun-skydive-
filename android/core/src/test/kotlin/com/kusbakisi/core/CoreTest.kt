@@ -294,7 +294,7 @@ class PlannerTest {
         var ask = 0
         val c = Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { ask++; false }, { said += it }, planner = null)
         c.handle("ekranda ne var"); assertTrue(said.last().contains("1) Ara"))
-        c.handle("üçüncü videoyu aç"); assertEquals(Command("click_nth", "3"), ran.last())
+        c.handle("üçüncü videoyu aç"); assertEquals(Command("click_item", "3|Video A"), ran.last())
         c.handle("ikinci öğeyi tıkla")           // 'Satın al' riskli -> onay istenir, hayır denir
         assertEquals(1, ask); assertEquals(1, ran.size)
         c.handle("beşinci videoyu aç"); assertTrue(said.last().contains("yok"))
@@ -336,9 +336,9 @@ class PlannerTest {
 
     @Test fun shortVideoFeeds() {
         val r = Router()
-        assertEquals(listOf(c("open_app", "tiktok"), c("autoswipe", "12")),
+        assertEquals(listOf(c("open_app", "tiktok"), c("autoswipe", "end")),
             r.route("TikTok'a git TikTok'tan teker teker ben dur diyene kadar video kaydır"))
-        assertEquals(listOf(c("open_url", Router.SHORTS_URL), c("autoswipe", "12")),
+        assertEquals(listOf(c("open_url", Router.SHORTS_URL), c("autoswipe", "end")),
             r.route("youtube shorts'a git ben dur diyene kadar kaydır"))
         assertEquals(listOf(c("open_url", Router.SHORTS_URL)), r.route("YouTube'a gir, YouTube Shorts'tan bir video aç"))
         assertEquals(listOf(c("autoswipe", "8")), r.route("her 8 saniyede sürekli kaydır"))
@@ -359,7 +359,7 @@ class PlannerTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         var ticks = 0
         val c = Controller(Router(), p, MemoryNotes(), scope, { true }, { said += it }, sleep = { ticks++; kotlinx.coroutines.delay(5) })
-        c.handle("tiktoka git ben dur diyene kadar kaydır")
+        c.handle("tiktoka git her 2 saniyede ben dur diyene kadar kaydır")
         kotlinx.coroutines.delay(150)
         assertTrue(c.autoSwiping)
         val n = ran.count { it.verb == "swipe" }
@@ -398,7 +398,7 @@ class PlannerTest {
         val ctl = Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, { said += it },
             sleep = {}, agentModel = chat)
         ctl.handle("bu kanalın en eski videosunu bul")
-        assertEquals(listOf(c("click_nth", "3"), c("scroll", "down")), ran)
+        assertEquals(listOf(c("click_item", "3|Kanal"), c("scroll", "down")), ran)
         assertEquals("Kanal açıldı", said.last())
         assertTrue(chat.prompts[0].contains("com.google.android.youtube"))
         assertFalse(chat.prompts.any { it.contains("1234abcd") })     // hassas görünen ekran metni gönderilmez
@@ -501,5 +501,88 @@ class PlannerTest {
         Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, { said += it }, planner = RecPlanner(null))
             .handle("ana ekrana git ve sonra da biraz sağa kaydır")      // yapay zekâ cevap vermezse kalıplar yine çalışır
         assertEquals(c("nav", "home"), ran.first())
+    }
+
+    @Test fun zoneTapsAndMemory() = runBlocking {
+        val r = Router()
+        assertEquals(listOf(c("tap_zone", "sağ-üst")), r.route("sağ üstteki düğmeye bas"))
+        assertEquals(listOf(c("tap_zone", "alt")), r.route("en alttakine dokun"))
+        assertEquals(listOf(c("mem_add", "favori kanalım enes batur")), r.route("bunu hatırla: favori kanalım enes batur"))
+        assertEquals(listOf(c("mem_list")), r.route("neleri hatırlıyorsun"))
+        assertEquals(listOf(c("mem_forget", "kanal")), r.route("unut: kanal"))
+        val ran = mutableListOf<Command>(); val said = mutableListOf<String>()
+        val p = object : Platform {
+            override suspend fun run(cmd: Command): StepResult { ran += cmd; return StepResult(true) }
+            override suspend fun screen() = listOf(UiItem("Geri", "düğme", "sol-üst"), UiItem("Başlık", "yazı", "üst", clickable = false), UiItem("Ara", "düğme", "sağ-üst"))
+        }
+        val f = MemoryFacts()
+        val ctl = Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, { said += it }, facts = f)
+        ctl.handle("sağ üstteki düğmeye bas")
+        assertEquals(c("click_item", "3|Ara"), ran.last())
+        ctl.handle("hatırla: parolam 1234abcd"); assertTrue(f.all().isEmpty())
+        ctl.handle("hatırla: en sevdiğim oyun minecraft"); assertEquals(1, f.all().size)
+    }
+
+    @Test fun autoswipeWaitsForVideoEnd() = runBlocking {
+        val ran = mutableListOf<Command>()
+        var pos = 0L
+        val p = object : Platform {
+            override suspend fun run(cmd: Command): StepResult { ran += cmd; pos = 0; return StepResult(true) }
+            override suspend fun playback(): Pair<Long, Long>? = pos to 5000L
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val ctl = Controller(Router(), p, MemoryNotes(), scope, { true }, {}, sleep = { ms -> pos += ms; kotlinx.coroutines.delay(1) })
+        ctl.handle("shorts ta dur diyene kadar kaydır")
+        kotlinx.coroutines.delay(300)
+        ctl.stop()
+        val swipes = ran.count { it.verb == "swipe" }
+        assertTrue(swipes >= 2, "swipes=$swipes")
+        scope.cancel()
+    }
+
+    @Test fun agentGetsCorrectionsAndScreenTags() = runBlocking {
+        val p = object : Platform {
+            override suspend fun run(cmd: Command) = StepResult(true)
+            override suspend fun screen() = listOf(UiItem("Ara", "düğme", "sağ-üst"))
+        }
+        lateinit var ctl: Controller
+        val chat = object : ChatModel {
+            override val trainsOnData = false
+            val prompts = mutableListOf<String>(); var n = 0
+            override suspend fun complete(system: String, user: String): String? {
+                prompts += user; n++
+                if (n == 1) { ctl.correct("aslında sesi de kıs"); return "scroll down" }
+                return "done tamam"
+            }
+        }
+        ctl = Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, {}, sleep = {}, agentModel = chat)
+        ctl.handle("qwe rty zxc uio")
+        assertTrue(chat.prompts[0].contains("[düğme sağ-üst] Ara"))
+        assertTrue(chat.prompts[1].contains("DÜZELTME (kullanıcı sonradan ekledi): aslında sesi de kıs"))
+        assertTrue(chat.prompts[1].contains("ekran değişmedi"))
+    }
+
+    @Test fun numbersStopAndSuffixes() {
+        assertEquals("sesi yüzde 50 yap", Numbers.toDigits("sesi yüzde elli yap"))
+        assertEquals("her 15 saniyede", Numbers.toDigits("her on beş saniyede"))
+        assertEquals("bir video aç", Numbers.toDigits("bir video aç"))
+        val r = Router()
+        assertEquals(listOf(c("volume", "set 50")), r.route("sesi yüzde elli yap"))
+        assertTrue(r.isStop("tamam dur artık"))
+        assertFalse(r.isStop("ben dur diyene kadar kaydır"))
+        assertEquals(listOf(c("open_url", Router.SHORTS_URL), c("autoswipe", "end")), r.strong("youtube shorts aç ben dur diyene kadar kaydır lütfen"))
+    }
+
+    @Test fun screenTextNeverReachesPlannerHistory() = runBlocking {
+        val p = object : Platform {
+            override suspend fun run(cmd: Command) = StepResult(true)
+            override suspend fun screenTexts() = listOf("Gizli Mesaj Ahmet: yarın 5te")
+        }
+        val pl = RecPlanner(listOf(c("say", "tamam")))
+        val ctl = Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }, {}, planner = pl)
+        ctl.handle("ekranda ne var")
+        ctl.handle("qwe rty zxc")
+        assertFalse(pl.seen.any { it.contains("Ahmet") })
+        assertTrue(pl.seen.any { it.contains("Sen: ekranda ne var") })
     }
 }

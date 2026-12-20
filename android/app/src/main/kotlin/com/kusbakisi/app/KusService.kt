@@ -16,11 +16,40 @@ class KusService : AccessibilityService() {
         @Volatile var instance: KusService? = null
     }
 
-    override fun onServiceConnected() { instance = this }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    @Volatile var lastEventAt = 0L; private set
+    private var bubble: Bubble? = null
+
+    override fun onServiceConnected() {
+        instance = this
+        Brain.init(this)
+        // Erişilebilirlik kısayolu (ses tuşları / düğme): servisi kapatıp açmak yerine "dinle" anlamına gelir.
+        if (android.os.Build.VERSION.SDK_INT >= 26) accessibilityButtonController.registerAccessibilityButtonCallback(
+            object : android.accessibilityservice.AccessibilityButtonController.AccessibilityButtonCallback() {
+                override fun onClicked(c: android.accessibilityservice.AccessibilityButtonController) { Brain.pushToTalk(this@KusService) }
+            })
+        if (Brain.prefs.getBoolean("bubble", true)) showBubble(true)
+    }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) { lastEventAt = android.os.SystemClock.uptimeMillis() }
+
+    fun showBubble(on: Boolean) {
+        if (on && bubble == null) bubble = Bubble(this).also { it.show() }
+        if (!on) { bubble?.hide(); bubble = null }
+    }
+    fun bubbleState(state: String) = bubble?.state(state)
+
+    /** Ekran 300 ms boyunca değişmeyince döner (en çok maxMs). */
+    suspend fun awaitSettled(maxMs: Long): Boolean {
+        val start = android.os.SystemClock.uptimeMillis()
+        kotlinx.coroutines.delay(150)
+        while (android.os.SystemClock.uptimeMillis() - start < maxMs) {
+            if (android.os.SystemClock.uptimeMillis() - lastEventAt >= 300) return true
+            kotlinx.coroutines.delay(60)
+        }
+        return true
+    }
     override fun onInterrupt() {}
-    override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; return super.onUnbind(intent) }
-    override fun onDestroy() { instance = null; super.onDestroy() }
+    override fun onUnbind(intent: android.content.Intent?): Boolean { showBubble(false); instance = null; return super.onUnbind(intent) }
+    override fun onDestroy() { showBubble(false); instance = null; super.onDestroy() }
 
     fun global(name: String): Boolean = when (name) {
         "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
@@ -102,31 +131,70 @@ class KusService : AccessibilityService() {
         return (cur ?: node).performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
-    /** Ekrandaki görünür öğeler (sırayla, tekrarsız, parola alanları hariç). Yazı alanlarının İÇERİĞİ alınmaz. Yerelde kalır. */
-    private fun screenNodes(): List<Pair<String, AccessibilityNodeInfo>> {
+    private fun roleOf(n: AccessibilityNodeInfo): String {
+        val c = n.className?.toString().orEmpty()
+        return when {
+            n.isEditable -> "alan"
+            c.endsWith("Switch") || c.endsWith("CheckBox") || n.isCheckable -> "anahtar"
+            c.endsWith("SeekBar") || c.endsWith("ProgressBar") && n.rangeInfo != null -> "çubuk"
+            c.endsWith("ImageButton") || (c.endsWith("ImageView") && n.isClickable) -> "simge"
+            c.endsWith("Button") || n.isClickable -> "düğme"
+            n.isScrollable -> "liste"
+            c.endsWith("ImageView") -> "resim"
+            else -> "yazı"
+        }
+    }
+
+    private fun zoneOf(n: AccessibilityNodeInfo): String {
+        val r = android.graphics.Rect(); n.getBoundsInScreen(r)
+        val m = resources.displayMetrics
+        if (r.isEmpty) return ""
+        return com.kusbakisi.core.Zones.of(r.centerY() * 3 / maxOf(1, m.heightPixels), r.centerX() * 3 / maxOf(1, m.widthPixels))
+    }
+
+    /** Ekrandaki görünür öğeler (sırayla, parola alanları hariç). Yazı alanlarının İÇERİĞİ alınmaz. Yerelde kalır. */
+    private fun screenNodes(): List<Pair<com.kusbakisi.core.UiItem, AccessibilityNodeInfo>> {
         val root = rootInActiveWindow ?: return emptyList()
+        if (root.packageName?.toString() == packageName) return emptyList()   // kendi ekranımızı ajan görmesin
         val all = mutableListOf<AccessibilityNodeInfo>()
         visit(root, all)
-        val seen = LinkedHashMap<String, AccessibilityNodeInfo>()
+        val seen = HashSet<String>()
+        val out = mutableListOf<Pair<com.kusbakisi.core.UiItem, AccessibilityNodeInfo>>()
         for (n in all) {
             if (isPassword(n)) continue
             val l = if (n.isEditable) "Yazı alanı: " + (n.hintText?.toString() ?: n.contentDescription?.toString() ?: "").take(40)
-                    else labelOf(n).trim()
-            if (l.isNotBlank() && l.length <= 80 && l !in seen) seen[l] = n
-            if (seen.size >= 40) break
+                    else labelOf(n).trim().replace(Regex("\\s+"), " ")
+            if (l.isBlank() || l.length > 90) continue
+            val zone = zoneOf(n)
+            if (!seen.add("$l@$zone")) continue
+            var clickable = n.isClickable; var p = n.parent; var depth = 0
+            while (!clickable && p != null && depth < 4) { clickable = p.isClickable; p = p.parent; depth++ }
+            out += com.kusbakisi.core.UiItem(l, roleOf(n), zone, clickable || n.isEditable, n.isScrollable) to n
+            if (out.size >= 60) break
         }
-        return seen.entries.map { it.key to it.value }
+        return out
     }
 
-    fun screenTexts(): List<String> = screenNodes().map { it.first }
+    fun screenItems(): List<com.kusbakisi.core.UiItem> = screenNodes().map { it.first }
+    fun screenTexts(): List<String> = screenItems().map { it.label }
 
-    fun clickIndex(i: Int): Boolean {
-        val node = screenNodes().getOrNull(i - 1)?.second ?: return false
+    private fun clickNode(node: AccessibilityNodeInfo): Boolean {
+        if (node.isEditable) node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         var cur: AccessibilityNodeInfo? = node
         while (cur != null && !cur.isClickable) cur = cur.parent
-        val target = cur ?: node
-        if (node.isEditable) node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-        return target.performAction(AccessibilityNodeInfo.ACTION_CLICK) || node.isEditable
+        if ((cur ?: node).performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+        return node.isEditable
+    }
+
+    fun clickIndex(i: Int): Boolean = screenNodes().getOrNull(i - 1)?.second?.let { clickNode(it) } ?: false
+
+    /** Ajanın gördüğü numara + yazı: ekran değiştiyse numaraya değil yazıya güvenir. */
+    fun clickItem(i: Int, label: String): Boolean {
+        val nodes = screenNodes()
+        val at = nodes.getOrNull(i - 1)
+        if (at != null && at.first.label.take(60) == label) return clickNode(at.second)
+        nodes.firstOrNull { it.first.label.take(60) == label }?.let { return clickNode(it.second) }
+        return clickText(label)
     }
 
     /** En çok 2 harf farkı (konuşma tanıma hataları için). */
