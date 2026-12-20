@@ -71,6 +71,14 @@ class PrefsUsage(ctx: Context) : com.kusbakisi.core.UsageStore {
     override fun clear() { sp.edit().remove("items").apply() }
 }
 
+class PrefsWorkflows(ctx: Context) : com.kusbakisi.core.WorkflowStore {
+    private val sp = ctx.getSharedPreferences("kus_modes", Context.MODE_PRIVATE)
+    override fun names() = sp.all.keys.sorted()
+    override fun get(name: String) = sp.getString(name, null)
+    override fun put(name: String, text: String) { sp.edit().putString(name, text).apply() }
+    override fun remove(name: String): Boolean { val had = sp.contains(name); sp.edit().remove(name).apply(); return had }
+}
+
 class MainActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val ui = Handler(Looper.getMainLooper())
@@ -89,7 +97,7 @@ class MainActivity : Activity() {
         super.onCreate(b)
         tts = TextToSpeech(this) { st -> if (st == TextToSpeech.SUCCESS) tts?.language = Locale("tr", "TR") }
         controller = Controller(router, PhonePlatform(applicationContext, router), PrefsNotes(this), scope, ::ask, ::say,
-            usage = PrefsUsage(this),
+            usage = PrefsUsage(this), workflows = PrefsWorkflows(this),
             planner = com.kusbakisi.core.ChainPlanner(listOf(
                 com.kusbakisi.core.GeminiPlanner({ getSharedPreferences("kus", MODE_PRIVATE).getString("gemini_key", "") ?: "" }),
                 LlmPlanner({ getSharedPreferences("kus", MODE_PRIVATE).getString("groq_key", "") ?: "" }))))

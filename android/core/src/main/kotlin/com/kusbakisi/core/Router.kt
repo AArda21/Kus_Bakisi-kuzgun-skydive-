@@ -41,6 +41,9 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         private val UNITS = mapOf("saniye" to 1, "sn" to 1, "dakika" to 60, "dk" to 60, "saat" to 3600)
         private val MATH_WORDS = mapOf("artı" to "+", "eksi" to "-", "çarpı" to "*", "kere" to "*", "bölü" to "/", "üssü" to "^")
         private val TYPE = Regex("^(?:yaz|şunu yaz|yazı yaz)\\s*[:,]\\s*(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        private val WF_SAVE = Regex("^(.{1,40}?)\\s+modunu\\s+kaydet\\s*[:,]\\s*(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        private val WF_RUN = Regex("^(.{1,40}?)\\s+modunu\\s+(?:çalıştır|başlat)$", RegexOption.IGNORE_CASE)
+        private val WF_DEL = Regex("^(.{1,40}?)\\s+modunu\\s+sil$", RegexOption.IGNORE_CASE)
         private val NOTE_ADD = Regex("^(?:nota ekle|not al|not ekle|not düş)\\s*[:,]\\s*(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         private val CLOCK = Regex("^(?:saat )?(\\d{1,2})[:.](\\d{2})\\s*['’]?\\s*(?:de|da|te|ta)?\\s+(?:bana |beni )?(?:hatırlat|uyar)(?:\\s*[:,]\\s*(.+))?$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         private val TIMER = Regex("^(\\d{1,3})\\s+(saniye|sn|dakika|dk|saat)\\s+sonra\\s+(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
@@ -71,6 +74,10 @@ class Router(private val now: () -> LocalDateTime = { LocalDateTime.now() }) {
         val raw = text.trim()
         if (raw.isEmpty()) return null
         TYPE.matchEntire(raw)?.let { return listOf(Command("type", it.groupValues[1].trim())) }
+        WF_SAVE.matchEntire(raw)?.let { return listOf(Command("wf_save", it.groupValues[1].trim() + "|" + it.groupValues[2].trim())) }
+        WF_RUN.matchEntire(raw)?.let { return listOf(Command("wf_run", it.groupValues[1].trim())) }
+        WF_DEL.matchEntire(raw)?.let { return listOf(Command("wf_delete", it.groupValues[1].trim())) }
+        if (Text.normalize(raw) in setOf("modlarımı listele", "modlarımı göster", "modlarım neler")) return listOf(Command("wf_list"))
         NOTE_ADD.matchEntire(raw)?.let { return listOf(Command("note_add", it.groupValues[1].trim())) }
         val low = Text.normalize(raw)
         when (low) {

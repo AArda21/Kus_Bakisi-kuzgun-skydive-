@@ -298,4 +298,20 @@ class PlannerTest {
         assertEquals(1, ask); assertEquals(1, ran.size)
         c.handle("beşinci videoyu aç"); assertTrue(said.last().contains("yok"))
     }
+
+    @Test fun savedModesRunThroughSafety() = runBlocking {
+        val said = mutableListOf<String>(); val ran = mutableListOf<Command>(); var asked = 0
+        val p = object : Platform { override suspend fun run(cmd: Command): StepResult { ran += cmd; return StepResult(true) } }
+        val w = MemoryWorkflows()
+        val c = Controller(Router(), p, MemoryNotes(), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { asked++; true }, { said += it }, workflows = w)
+        c.handle("ders modunu kaydet: sesi yüzde 10 yap, notlar uygulamasını aç")
+        assertEquals(listOf("ders"), w.names())
+        c.handle("ders modunu çalıştır")
+        assertEquals(listOf(Command("volume", "set 10"), Command("open_app", "notlar")), ran)
+        c.handle("modlarımı listele"); assertTrue(said.last().contains("ders"))
+        c.handle("x modunu kaydet: parolam 1234 yaz: a"); assertEquals(1, w.names().size)
+        c.handle("a modunu kaydet: b modunu çalıştır"); assertEquals(1, w.names().size)
+        c.handle("ders modunu sil"); assertEquals(1, asked); assertTrue(w.names().isEmpty())
+        c.handle("yok modunu çalıştır"); assertTrue(said.last().contains("yok"))
+    }
 }

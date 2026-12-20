@@ -39,6 +39,7 @@ class Controller(
     private val speak: (String) -> Unit = {},
     private val usage: UsageStore? = null,
     private val clock: () -> java.time.LocalDateTime = { java.time.LocalDateTime.now() },
+    private val workflows: WorkflowStore? = null,
 ) {
     private val timers = mutableListOf<Job>()
     @Volatile private var stopped = false
@@ -84,6 +85,31 @@ class Controller(
             "note_list" -> { say(notes.all().takeLast(10).joinToString(" | ").ifEmpty { "Kayıtlı not yok." }); return true }
             "timers_cancel" -> { timers.forEach { it.cancel() }; timers.clear(); say("Zamanlayıcılar iptal edildi."); return true }
             "later" -> return schedule(cmd)
+            "wf_list" -> { say(workflows?.names()?.joinToString(", ")?.ifEmpty { null } ?: "Kayıtlı mod yok."); return true }
+            "wf_save" -> {
+                val name = Workflows.cleanName(cmd.arg.substringBefore("|")); val text = cmd.arg.substringAfter("|", "").trim()
+                val parsed = if (text.isEmpty() || text.length > 300 || Safety.secretReason(text).isNotEmpty()) null else router.route(text)
+                when {
+                    workflows == null -> say("Modlar bu sürümde yok.")
+                    name == null -> say("Mod adı 1-30 harf/rakam olmalı.")
+                    parsed == null -> say("Mod metnini anlayamadım ya da hassas içerik var; kaydedilmedi.")
+                    parsed.any { it.verb.startsWith("wf_") } -> say("Mod başka bir modu çağıramaz.")
+                    parsed.any { Safety.check(it).action == Action.DENY } -> say("Moddaki bir adıma izin yok; kaydedilmedi.")
+                    name !in workflows.names() && workflows.names().size >= Workflows.MAX -> say("En çok ${Workflows.MAX} mod olabilir.")
+                    else -> { workflows.put(name, text); say("'$name' modu kaydedildi. Riskli adımlar çalışırken yine onay ister.") }
+                }
+                return true
+            }
+            "wf_run" -> {
+                val name = Workflows.cleanName(cmd.arg)
+                val text = name?.let { workflows?.get(it) }
+                if (text == null) { say("'${cmd.arg}' adında mod yok."); return false }
+                val cmds = router.route(text)
+                if (cmds == null || cmds.any { it.verb.startsWith("wf_") }) { say("Mod çalıştırılamadı."); return false }
+                for (c in cmds) { if (stopped) { say("Durduruldu."); return false }; if (!step(c)) return false }
+                return true
+            }
+            "wf_delete" -> { val n = Workflows.cleanName(cmd.arg); say(if (n != null && workflows?.remove(n) == true) "Mod silindi." else "Böyle bir mod yok."); return true }
             "screen_read" -> {
                 val t = platform.screenTexts()
                 say(if (t.isEmpty()) "Ekranda okunacak bir şey bulamadım (servis kapalı olabilir)." else "Ekranda: " + t.take(15).withIndex().joinToString(" | ") { "${it.index + 1}) ${it.value.take(50)}" })

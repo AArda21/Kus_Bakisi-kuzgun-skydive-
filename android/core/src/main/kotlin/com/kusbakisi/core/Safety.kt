@@ -59,6 +59,7 @@ object Safety {
                 isRisky(a) -> Decision(Action.CONFIRM, "riskli düğme: $a")
                 else -> allow()
             }
+            "wf_delete" -> Decision(Action.CONFIRM, "mod silinecek: $a")
             "click_nth" -> if (a.toIntOrNull() in 1..30) allow() else deny("sıra 1-30 olmalı")
             "type" -> when {
                 a.isEmpty() || a.length > 300 -> deny("yazı boş ya da çok uzun")
@@ -75,7 +76,7 @@ object Safety {
             }
             "notify" -> if (a.isEmpty() || a.length > 120 || secretReason(a).isNotEmpty()) deny("hatırlatma metni geçersiz") else allow()
             "note_add" -> if (a.isEmpty() || a.length > 300 || secretReason(a).isNotEmpty()) deny("not geçersiz ya da hassas") else allow()
-            "note_list", "say", "timers_cancel", "stop", "screen_read", "usage_on", "usage_off", "usage_show", "usage_clear", "usage_suggest" -> allow()
+            "note_list", "say", "timers_cancel", "stop", "screen_read", "wf_list", "wf_run", "wf_save", "usage_on", "usage_off", "usage_show", "usage_clear", "usage_suggest" -> allow()
             else -> deny("desteklenmeyen komut: ${cmd.verb}")
         }
     }
