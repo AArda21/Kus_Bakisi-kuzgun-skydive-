@@ -103,6 +103,7 @@ class KusApp : Application() {
             }
         } else manualPackage = null
         job?.cancel()
+        getSystemService(android.app.NotificationManager::class.java).cancel(PhonePlatform.OPEN_ID)
         engine?.stop()
         KusService.instance?.clearReading()
         job = scope.launch {
@@ -160,6 +161,7 @@ class KusApp : Application() {
         pending?.complete(false)
         job?.cancel()
         controller.stop()
+        getSystemService(android.app.NotificationManager::class.java).cancel(PhonePlatform.OPEN_ID)
         activity?.stopInput()
         engine?.stop()
         KusService.instance?.clearReading()

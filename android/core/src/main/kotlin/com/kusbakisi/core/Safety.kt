@@ -2,15 +2,15 @@ package com.kusbakisi.core
 
 /** Güvenlik kapısı: bilinmeyen komut = reddedilir. Parola/kart/kimlik asla yazılmaz. */
 object Safety {
-    private val privateWords = Regex("""\b(?:pin|cvv|cvc|otp|passcode|kart(?:im|in|i|lar)?|tc|t c|kimlik|iban|dogrulama kodu|guvenlik kodu|api anahtar\w*)\b""")
-    private val forbidden = Regex("""\b(?:sms|mms|telefon|dialer|dial|call|calling|mesajlar|arama yap|sesli ara\w*|goruntulu ara\w*)\b""")
+    private val privateWords = Regex("""\b(?:pin|cvv|cvc|otp|passcode|kart(?:im|in|i|lar)?|tc|t c|tckn|kimlig\w*|kimlik\w*|tek kullanimlik kod|iban|dogrulama kodu|guvenlik kodu|api anahtar\w*)\b""")
+    private val forbidden = Regex("""\b(?:sms|mms|telefon|dialer|dial|call|calling|mesajlar|arama yap|arama baslat|numarayi cevir|sesli ara\w*|goruntulu ara\w*)\b""")
     private val restrictedContext = Regex("""\b(?:ekran|mesaj|bildirim|yazi|pano|sohbet|parola|sifre|konum|bilgisayar|numara|kisi|ogrendik|aliskanlik|rutin|oku|paylas|gonder|sor)\w*""")
     private val card = Regex("(?<!\\d)(?:\\d[ -]?){12,18}\\d(?!\\d)")
     private val tckn = Regex("(?<!\\d)[1-9]\\d{10}(?!\\d)")
     private val secretWords = listOf("parola", "sifre", "password", "cvv", "pin kodu")
     private val riskyStems = listOf(
         "satin", "ode", "gonder", "sil", "kaldir", "onayla", "indir", "siparis", "paylas", "yayinla",
-        "hesap", "account", "giris", "cikis", "oturum", "login", "logout", "sign", "register", "kayit", "kaydet",
+        "hesap", "hesab", "account", "yayimla", "imzala", "allow", "checkout", "transfer", "giris", "cikis", "oturum", "login", "logout", "sign", "register", "kayit", "kaydet",
         "para", "transfer", "havale", "eft", "abon", "begen", "like", "settings", "install", "save", "publish", "subscribe", "izin",
         "ayar", "kabul", "izin", "yukle", "send", "delete", "buy", "pay", "download", "remove", "purchase", "share", "post", "confirm",
     )
@@ -20,6 +20,8 @@ object Safety {
     fun secretReason(text: String): String {
         val folded = Text.fold(text.replace(Regex("[’'‘.]+"), " "))
         if (privateWords.containsMatchIn(folded) || text.count { it.isDigit() } >= 11)
+            return "hassas bilgi kullanılamaz"
+        if (Regex("""\b(?:s\s*i\s*f\s*r\s*e|p\s*a\s*r\s*o\s*l\s*a)\w*""").containsMatchIn(folded))
             return "hassas bilgi kullanılamaz"
         val digits = folded.replace(Regex("(?<=\\d)[\\s.,:;/()_–—-]+(?=\\d)"), "")
         if (card.containsMatchIn(digits) || tckn.containsMatchIn(digits) || Regex("\\d{13,}").containsMatchIn(digits)) {

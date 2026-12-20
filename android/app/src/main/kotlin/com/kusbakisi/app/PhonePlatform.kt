@@ -1,6 +1,8 @@
 package com.kusbakisi.app
 
 import android.app.NotificationChannel
+import android.app.PendingIntent
+import com.kusbakisi.core.LaunchCheck
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -23,7 +25,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-class PhonePlatform(private val ctx: Context, private val router: Router) : Platform, ScreenPort, FeedPort {
+class PhonePlatform(private val ctx: Context, private val router: Router) : Platform, ScreenPort, FeedPort, LaunchCheck {
+    override fun activePackage() = foreground()
+
+    override fun offerOpen(app: String): Boolean {
+        val pkg = Apps.packages[app] ?: return false
+        val intent = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        if (intent.component?.packageName != pkg || this.app.locked) return false
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled()) return false
+        val open = PendingIntent.getActivity(ctx, 8, intent, PendingIntent.FLAG_CANCEL_CURRENT or
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
+        nm.createNotificationChannel(NotificationChannel("launch", "Uygulama açma", NotificationManager.IMPORTANCE_DEFAULT))
+        val n = android.app.Notification.Builder(ctx, "launch").setContentTitle("Uygulamayı aç • $app")
+            .setContentText("Plan durdu. Dokunursan yalnızca uygulama açılacak.").setContentIntent(open)
+            .setSmallIcon(android.R.drawable.ic_menu_view).setAutoCancel(true).setTimeoutAfter(30_000).build()
+        return runCatching { nm.notify(OPEN_ID, n); true }.getOrDefault(false)
+    }
+
+    companion object { const val OPEN_ID = 7362 }
+
     private val app get() = ctx.applicationContext as KusApp
     override fun foreground() = if (app.locked) null else KusService.instance?.rootInActiveWindow?.packageName?.toString()
     override fun canListen() = app.wake != null
@@ -71,9 +92,10 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
                     StepResult(true)
                 }
             }
-            "scroll" -> KusService.instance?.let { val finger = when (a) { "down" -> "up"; "up" -> "down"; else -> a }
+            "scroll" -> KusService.instance?.let {
+                val finger = when (a) { "down" -> "up"; "up" -> "down"; else -> a }
                 if (it.swipe(finger)) StepResult(true) else StepResult(false, "Kaydırılamadı")
-             } ?: noService
+            } ?: noService
             "swipe" -> swipe(a)
             "nav" -> {
                 val ok = KusService.instance?.global(a) == true
@@ -107,9 +129,18 @@ class PhonePlatform(private val ctx: Context, private val router: Router) : Plat
         val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = pm.queryIntentActivities(main, 0).map { it to Text.fold(it.loadLabel(pm).toString()) }
         val expected = Apps.packages[want]
-        val hit = apps.singleOrNull { (candidate, label) ->
-            if (expected == null) label == want else candidate.activityInfo.packageName == expected
+        if (expected != null) {
+            val launch = pm.getLaunchIntentForPackage(expected)
+            if (launch?.component?.packageName == expected) {
+                try { return StepResult(start(launch)) }
+                catch (_: SecurityException) {
+                    val offered = offerOpen(want)
+                    return StepResult(false, if (offered) "Açılış engellendi. Bildirimden açabilirsin." else "Açılış engellendi.")
+                }
+            }
+            return StepResult(false, "Uygulama yüklü değil veya başlatılamıyor.")
         }
+        val hit = apps.singleOrNull { (_, label) -> label == want }
         if (hit != null) {
             val ai = hit.first.activityInfo
             if (Apps.blocked(ai.packageName)) return StepResult(false, "Uygulama engellendi.")

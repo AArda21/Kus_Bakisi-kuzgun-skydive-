@@ -86,8 +86,22 @@ class Controller(
         for (c in cmds) {
             if (local == null && c.verb !in LlmPlanner.VERBS) { say("Yapılamaz. İzin verilmeyen model adımı."); return }
             if (ticket != generation || !step(c, ticket, screen)) return
-            if (local != null && mode == null && c.verb == "open_app" && generation == ticket)
-                preferences?.record(Text.fold(c.arg))
+            if (ticket != generation) return
+            if (c.verb == "open_app") {
+                val app = Text.fold(c.arg)
+                val expected = Apps.packages[app]
+                if (expected != null && platform is LaunchCheck) {
+                    val verified = LaunchCheck.verify(expected, platform::activePackage, sleep)
+                    if (generation != ticket) return
+                    if (!verified) {
+                        val offered = platform.offerOpen(app)
+                        say(if (offered) "Açılışı doğrulayamadım. Plan durdu. Bildirimden açabilirsin."
+                            else "Açılışı doğrulayamadım. Erişilebilirliği ve arka plan izinlerini incele.")
+                        return
+                    }
+                }
+                if (local != null && mode == null) preferences?.record(app)
+            }
             if (screen != null) when (c.verb) {
                 "open_app" -> screen.expectedApp = Apps.packages[Text.fold(c.arg)]
                 "yt_search" -> screen.expectedApp = Apps.YOUTUBE
