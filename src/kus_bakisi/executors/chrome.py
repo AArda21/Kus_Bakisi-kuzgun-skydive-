@@ -12,6 +12,7 @@ from urllib.parse import quote, urlsplit
 from ..commands import Command
 from ..config import Settings
 from ..state import TabInfo
+from ..safety import Decision, check, is_risky_name
 from . import StepResult
 
 VIDEO_SELECTOR = "ytd-video-renderer a#video-title"
@@ -21,6 +22,20 @@ SCROLL_PX = 600
 MIN_AUTO_VERSION = 144
 READ_TEXT_CHARS = 3000
 READ_ITEMS = 40
+FOCUS_JS = """() => {
+  const el = document.activeElement;
+  if (!el || !el.matches('input,textarea,[contenteditable=true]')) return 'unknown';
+  const labels = [el.type, el.autocomplete, el.name, el.id, el.placeholder, el.getAttribute('aria-label')].join(' ');
+  if (/password|passcode|parola|şifre|sifre|cc-number|cc-csc|cardnumber|tckn|one-time-code/i.test(labels)) return 'password';
+  return el.isContentEditable ? 'text' : el.type;
+}"""
+TARGET_JS = """node => {
+  const e = node.closest('button, a, [role=button], input') || node;
+  const r = e.getBoundingClientRect();
+  const label = [e.innerText, e.getAttribute('aria-label'), e.title].filter(Boolean).join(' ');
+  return [label.slice(0, 250), e.href || '', e.hasAttribute('download') || e.type === 'submit',
+          Math.round(r.left), Math.round(r.top)];
+}"""
 READ_JS = """() => {
   const vis = e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
@@ -86,6 +101,7 @@ class ChromeExecutor:
         self._ctx = None
         self._cur = None
         self._pw = None
+        self._approved = None
 
     # --- bağlantı ---
     async def _default_attach(self, endpoint: str):
@@ -155,12 +171,63 @@ class ChromeExecutor:
         self._cur = pages[-1] if pages else await self._ctx.new_page()
         return self._cur
 
+    async def _locate(self, page, cmd):
+        if cmd.verb == "click":
+            loc = page.get_by_text(cmd.arg, exact=False)
+            for i in range(await loc.count()):
+                element = loc.nth(i)
+                if await element.is_visible():
+                    return element
+            return None
+        video = urlsplit(page.url).hostname in {"youtube.com", "www.youtube.com"}
+        loc = page.locator(VIDEO_SELECTOR if video else RESULT_SELECTOR)
+        n = int(cmd.arg)
+        if n <= 0:
+            return None
+        if await loc.count() < n and video:
+            await loc.nth(n - 1).wait_for(state="visible")
+        return loc.nth(n - 1) if await loc.count() >= n else None
+
+    async def _target(self, page, element):
+        label, href, submit, x, y = await element.evaluate(TARGET_JS)
+        return (page, page.url, label, href, submit, x, y)
+
+    async def preflight(self, cmd):
+        if cmd.verb not in {"click", "click_nth", "type"}:
+            return Decision("allow")
+        if self._ctx is None:
+            await self.connect()
+        page = await self._page()
+        if cmd.verb == "type":
+            if await page.evaluate(FOCUS_JS) not in {"text", "search", "email", "url", "tel", "textarea"}:
+                return Decision("deny", "parola veya doğrulanamayan alan")
+            return Decision("allow")
+        element = await self._locate(page, cmd)
+        if element is None:
+            self._approved = None
+            return Decision("deny", "hedef bulunamadı")
+        target = await self._target(page, element)
+        self._approved = (cmd, target)
+        _, _, label, href, submit, _, _ = target
+        if href:
+            link = check(Command("open", href))
+            if link.action != "allow":
+                return Decision(link.action, link.reason, target)
+        if submit or is_risky_name(label):
+            return Decision("confirm", "gönderme veya değişiklik yapabilen öğe seçildi", target)
+        return Decision("allow", target=target)
+
     async def run(self, cmd: Command) -> StepResult:
+        decision = check(cmd)
+        if decision.action == "deny":
+            return StepResult(False, decision.reason, retryable=False)
         try:
             if self._ctx is None:
                 await self.connect()
             return await self._dispatch(cmd)
         except Exception as e:
+            if cmd.verb in {"click", "click_nth", "type"}:
+                return StepResult(False, "işlem sonucu belirsiz", retryable=False)
             if cmd.verb not in {"read", "search", "scroll"} or not _is_dead(e):
                 return StepResult(False, str(e)[:200])
         try:
@@ -183,30 +250,19 @@ class ChromeExecutor:
         elif v == "read":
             data = await (await self._page()).evaluate(READ_JS)
             return StepResult(True, "", observation=format_observation(data if isinstance(data, dict) else {}))
-        elif v == "click_nth":
+        elif v in {"click", "click_nth"}:
             page = await self._page()
-            video = urlsplit(page.url).hostname in {"youtube.com", "www.youtube.com"}
-            loc = page.locator(VIDEO_SELECTOR if video else RESULT_SELECTOR)
-            n = int(arg)
-            if n <= 0:
-                return StepResult(False, "sonuç sırası pozitif olmalı")
-            if await loc.count() < n and video:
-                await loc.nth(n - 1).wait_for(state="visible")
-            if await loc.count() < n:
-                return StepResult(False, f"{n}. sonuç bulunamadı")
-            await loc.nth(n - 1).click()
-        elif v == "click":
-            loc = (await self._page()).get_by_text(arg, exact=False)
-            for i in range(await loc.count()):
-                el = loc.nth(i)
-                if await el.is_visible():
-                    await el.click()
-                    return StepResult(True)
-            return StepResult(False, f"'{arg}' bulunamadı")
+            approved, self._approved = self._approved, None
+            element = await self._locate(page, cmd)
+            if element is None:
+                return StepResult(False, f"'{arg}' bulunamadı")
+            if approved and (cmd, await self._target(page, element)) != approved:
+                return StepResult(False, "hedef değişti", retryable=False)
+            await element.click()
         elif v == "type":
             page = await self._page()
-            if await page.evaluate("document.activeElement && document.activeElement.type") == "password":
-                return StepResult(False, "parola alanına yazılmaz")
+            if await page.evaluate(FOCUS_JS) not in {"text", "search", "email", "url", "tel", "textarea"}:
+                return StepResult(False, "parola veya doğrulanamayan alan", retryable=False)
             await page.keyboard.type(arg)
         elif v == "scroll":
             await (await self._page()).mouse.wheel(0, SCROLL_PX if arg != "up" else -SCROLL_PX)

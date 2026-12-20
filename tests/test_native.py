@@ -442,3 +442,31 @@ async def test_cancel_native_worker_before_click():
     await asyncio.to_thread(done.wait, .25)
     await asyncio.sleep(.01)
     assert not b.calls
+
+
+@pytest.mark.parametrize("verb,arg", [("click_at", "here"), ("drag", "10 10 30 30"), ("key", "enter")])
+async def test_same_label_on_a_new_window_needs_new_approval(verb, arg):
+    b = Desktop()
+    b.under = ElementInfo("Gönder", False, "Button")
+    keys = Rec()
+    p = Pipeline(lambda _: [Command(verb, arg)], None, Dispatcher(Rec(), keys, native=NativeExecutor(b)), FW())
+
+    async def switch(reason):
+        b.title = "Yeni pencere"
+        return True
+
+    r = await p.handle_text("uygula", switch)
+    assert r.status == "denied" and not b.calls and not keys.calls
+
+
+async def test_motion_cannot_replace_verified_button():
+    b = Desktop()
+    b.under = ElementInfo("İleri", False, "Button")
+
+    def move(x, y, duration):
+        b.under = ElementInfo("Satın al", False, "Button")
+
+    b.move = move
+    p = Pipeline(lambda _: [Command("click_at", "50 60")], None, Dispatcher(Rec(), Rec(), native=NativeExecutor(b)), FW())
+    r = await p.handle_text("tıkla", yes)
+    assert not b.calls and r.status != "ok"

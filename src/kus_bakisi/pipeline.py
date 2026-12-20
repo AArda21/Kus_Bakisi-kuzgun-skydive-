@@ -268,7 +268,7 @@ class Pipeline:
         if self._stop.is_set():
             return "stopped"
         if not res.ok:
-            if d.action == "confirm" or cmd.verb in NO_REPLAY:
+            if not res.retryable or d.action == "confirm" or cmd.verb in NO_REPLAY:
                 notes.append(explain(cmd, res.detail, uncertain=True))
                 return "uncertain"
             notes.append(explain(cmd, res.detail))

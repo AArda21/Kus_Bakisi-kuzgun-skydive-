@@ -26,6 +26,7 @@ class ElementInfo:
     name: str = ""
     is_password: bool = False
     control_type: str = ""
+    identity: tuple = ()
 
 
 class Backend(Protocol):
@@ -77,6 +78,7 @@ class NativeExecutor:
         self._approved_clipboard = None
         self._window = None
         self._shortcut = None
+        self._pointer = None
 
     async def _wait_app(self, action):
         deadline = time.monotonic() + 3
@@ -146,6 +148,23 @@ class NativeExecutor:
             return None
         return (x, y) if any(l <= x < r and t <= y < b for l, t, r, b in self.monitors()) else None
 
+    def _target(self, cmd):
+        if cmd.verb == "click_name":
+            points = [self.b.find_control(cmd.arg)]
+        elif cmd.verb == "drag":
+            args = cmd.arg.split()
+            points = [self._point(" ".join(args[:2])), self._point(" ".join(args[2:]))]
+        else:
+            points = [self._point(cmd.arg)]
+        window = self.b.window_info() if hasattr(self.b, "window_info") else None
+        return window, tuple((pt, self.b.element_at(*pt) if pt else None) for pt in points)
+
+    def _changed(self, cmd):
+        approved, self._pointer = self._pointer, None
+        if approved is None or approved[0] != cmd:
+            return False
+        return approved[1] != self._target(cmd)
+
     def _go(self, x: int, y: int) -> None:
         px, py = self.b.position()
         checkpoint()
@@ -172,6 +191,8 @@ class NativeExecutor:
                 return StepResult(False, f"geçersiz ya da ekran dışı koordinat: {arg}")
             if arg.strip() != "here":
                 self._go(*pt)
+            if v != "mouse_move" and self._changed(cmd):
+                return StepResult(False, "hedef değişti", retryable=False)
             checkpoint()
             if v == "click_at":
                 self.b.click("left", 1)
@@ -188,6 +209,8 @@ class NativeExecutor:
             if p1 is None or p2 is None:
                 return StepResult(False, f"ekran dışı koordinat: {arg}")
             self._go(*p1)
+            if self._changed(cmd):
+                return StepResult(False, "hedef değişti", retryable=False)
             checkpoint()
             self.b.drag(*p1, *p2, move_duration(((p2[0] - p1[0]) ** 2 + (p2[1] - p1[1]) ** 2) ** 0.5) + 0.1)
             return StepResult(True)
@@ -219,6 +242,8 @@ class NativeExecutor:
             if pt is None:
                 return StepResult(False, f"'{arg}' bulunamadı")
             self._go(*pt)
+            if self._changed(cmd):
+                return StepResult(False, "hedef değişti", retryable=False)
             checkpoint()
             self.b.click("left", 1)
             return StepResult(True)
@@ -293,22 +318,21 @@ class NativeExecutor:
                     return Decision("deny", "parola alanına yazılmaz")
                 if el.control_type.strip().lower() not in TEXT_CONTROL_TYPES:
                     return Decision("confirm", "yazılacak alan türü belirsiz (parola kutusu olabilir)")
-            elif v == "drag":
-                parts = cmd.arg.split()
-                if len(parts) == 4:
-                    for pt in (self._point(" ".join(parts[:2])), self._point(" ".join(parts[2:]))):
-                        el = await asyncio.to_thread(self.b.element_at, *pt) if pt else None
-                        if el is not None and is_risky_name(el.name):
-                            return Decision("confirm", f"'{el.name}' üzerine/üzerinden sürükleme geri alınamayabilir")
-            elif v in ("click_at", "double_click_at", "right_click_at", "click_name"):
-                if v == "click_name":
-                    pt = await asyncio.to_thread(self.b.find_control, cmd.arg)
-                else:
-                    pt = self._point(cmd.arg)
-                if pt is not None:
-                    el = await asyncio.to_thread(self.b.element_at, *pt)
-                    if el is not None and is_risky_name(el.name):
-                        return Decision("confirm", f"'{el.name}' geri alınamayan bir işlem olabilir")
+            elif v == "key":
+                win = await asyncio.to_thread(self.b.window_info)
+                el = await asyncio.to_thread(self.b.focused_element)
+                if el and el.is_password:
+                    return Decision("deny", "parola alanında tuş gönderilmez")
+                return Decision("allow", target=(win, el))
+            elif v in ("drag", "click_at", "double_click_at", "right_click_at", "click_name"):
+                target = await asyncio.to_thread(self._target, cmd)
+                self._pointer = cmd, target
+                for pt, el in target[1]:
+                    if el and is_risky_name(el.name):
+                        return Decision("confirm", f"'{el.name[:45]}' geri alınamayabilir", target)
+                    if pt and not el and target[0] is not None:
+                        return Decision("confirm", "hedef öğe okunamadı", target)
+                return Decision("allow", target=target)
         except FailSafeAbort:
             return Decision("deny", "acil durdurma")
         except Exception:  # noqa: BLE001 - okunamadıysa körlemesine devam etme
@@ -424,8 +448,14 @@ class WindowsBackend:
             _fields_ = [("type", wintypes.DWORD), ("u", _U)]
 
         UNICODE, KEYUP = 0x0004, 0x0002
+        original = self.focused_element()
+        if not original or original.is_password:
+            raise RuntimeError("yazma alanı doğrulanamadı")
         for ch in text:
             self.guard()
+            current = self.focused_element()
+            if not current or current.is_password or current.identity != original.identity:
+                raise RuntimeError("odak değişti")
             for unit in (ch.encode("utf-16-le")[i:i + 2] for i in range(0, len(ch.encode("utf-16-le")), 2)):
                 code = int.from_bytes(unit, "little")
                 for flags in (UNICODE, UNICODE | KEYUP):
@@ -468,7 +498,8 @@ class WindowsBackend:
             self._local.ready = True
 
     def _el(self, e) -> ElementInfo:
-        return ElementInfo(str(e.CurrentName or ""), bool(e.CurrentIsPassword), str(e.CurrentControlType))
+        return ElementInfo(str(e.CurrentName or ""), bool(e.CurrentIsPassword), str(e.CurrentControlType),
+                           (e.CurrentProcessId, e.CurrentAutomationId, tuple(e.GetRuntimeId() or ())))
 
     def element_at(self, x, y):
         from ctypes import wintypes

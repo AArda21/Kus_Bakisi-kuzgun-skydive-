@@ -94,3 +94,13 @@ def test_keyboard_does_not_bypass_clipboard_policy(shortcut):
 def test_sensitive_content_in_middle_and_with_separators(verb):
     assert act(verb, "benim şifrem abc") == "deny"
     assert act(verb, "TC 123 456 789 01") == "deny"
+
+
+@pytest.mark.parametrize("shortcut", ["shift+enter", "ctrl+del", "space", "alt+enter", "ctrl+s"])
+def test_shortcuts_cannot_submit_or_change_data_without_consent(shortcut):
+    assert act("key", shortcut) == "confirm"
+
+
+@pytest.mark.parametrize("text", ["İNDİR", "PAY", "Download", "SEND", "SİPARİŞİ ONAYLA", "Satın Al"])
+def test_risky_labels_are_case_insensitive(text):
+    assert act("click", text) == "confirm"

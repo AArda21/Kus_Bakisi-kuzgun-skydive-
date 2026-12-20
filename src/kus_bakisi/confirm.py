@@ -6,12 +6,11 @@ import asyncio
 from .textnorm import normalize
 
 _YES = {"evet", "tamam", "onayla", "onaylıyorum", "olur", "yap"}
-_NO = {"hayır", "hayir", "dur", "iptal", "vazgeç", "yapma"}
 
 
 def is_yes(text: str) -> bool:
     toks = set(normalize(text).split())
-    return bool(toks & _YES) and not (toks & _NO)
+    return bool(toks) and toks <= _YES
 
 
 class VoiceConfirm:

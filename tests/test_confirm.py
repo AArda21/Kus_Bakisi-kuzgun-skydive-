@@ -35,3 +35,8 @@ async def test_pending_property_and_bypass_use():
     assert vc.pending is True
     vc.feed("hayır")
     assert await task is False and vc.pending is False
+
+
+@pytest.mark.parametrize("text", ["evet değil", "onayla dedim mi", "tamam ama bekle", "bunu yapma olur mu"])
+def test_ambiguous_voice_not_consent(text):
+    assert not is_yes(text)

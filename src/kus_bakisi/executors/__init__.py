@@ -13,6 +13,7 @@ class StepResult:
     detail: str = ""
     observation: str = ""   # planlayıcıya geri verilen gözlem (read, list_controls)
     abort: bool = False      # acil durdurma (fare köşesi vb.)
+    retryable: bool = True   # Hedef değişimi / sonucu belirsiz yan etkide False.
 
 
 class Executor(Protocol):
@@ -23,7 +24,8 @@ CHROME_VERBS = frozenset({"read", "open", "search", "click", "click_nth", "type"
 WINDOWS_VERBS = frozenset({"launch", "key", "wait"})
 NATIVE_VERBS = frozenset({"mouse_move", "click_at", "double_click_at", "right_click_at", "type_native",
                           "uia", "notepad_write", "window_move", "window_resize", "window_close",
-    "clipboard_set", "clipboard_paste", "hold", "click_name", "focus_window", "list_controls", "drag", "wheel"})
+                          "clipboard_set", "clipboard_paste", "hold", "click_name", "focus_window",
+                          "list_controls", "drag", "wheel"})
 
 
 class Dispatcher:
@@ -49,9 +51,10 @@ class Dispatcher:
         return StepResult(False, f"bilinmeyen komut: {cmd.verb}")
 
     async def preflight(self, cmd: Command):
-        """Gerçek ekran durumuna bakan ek güvenlik denetimi (yalnızca fare/klavye komutlarında)."""
+        """Onaydan önce ve sonra aynı hedefin seçili olduğunu kontrol et."""
         from ..safety import Decision
-        pre = getattr(self.native, "preflight", None)
-        if cmd.verb in NATIVE_VERBS and pre is not None:
+        executor = self.chrome if cmd.verb in CHROME_VERBS else self.native
+        pre = getattr(executor, "preflight", None)
+        if cmd.verb in NATIVE_VERBS | CHROME_VERBS | {"key"} and pre is not None:
             return await pre(cmd)
         return Decision("allow")

@@ -80,7 +80,8 @@ def check(cmd: Command) -> Decision:
         if (set(keys) & {"v", "insert", "ins"} and len(keys) > 1 or
                 set(keys) & {"c", "x"} and any(k.startswith(("ctrl", "control")) for k in keys)):
             return Decision("deny", "pano için denetimli komut kullanın")
-        if "+".join(keys) in _DANGEROUS_KEYS:
+        if (set(keys) & {"enter", "return", "space", "del", "delete", "backspace"}
+                or "+".join(keys) in _DANGEROUS_KEYS | {"ctrl+s", "ctrl+shift+s", "ctrl+d"}):
             return Decision("confirm", f"tehlikeli kısayol: {arg}")
     elif cmd.verb in _COORD_VERBS:
         if not _COORD.match(arg.strip()):

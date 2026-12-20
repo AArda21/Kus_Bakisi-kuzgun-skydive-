@@ -13,6 +13,9 @@ class El:
     def __init__(self, visible=True):
         self.visible, self.clicked = visible, False
 
+    async def evaluate(self, js):
+        return ["Başlık", "https://www.youtube.com/watch?v=example", False, 100, 200]
+
     async def is_visible(self):
         return self.visible
 
@@ -317,3 +320,44 @@ async def test_disconnect_does_not_close_user_tabs():
     ctx = st["ctxs"][0]
     await ex.disconnect()
     assert await ex.tabs() == [] and len(ctx.pages) == 1
+
+
+@pytest.mark.parametrize("field", ["password", "iframe", "unknown", "hidden", "file"])
+async def test_untrusted_active_target_prevents_typing(field):
+    ex, st = make()
+    await ex.connect()
+    page = st["ctxs"][0].pages[0]
+    page.active_type = field
+    assert not (await ex.run(Command("type", "abc"))).ok and not page.keyboard.typed
+
+
+async def test_no_sensitive_content_in_web_fields_even_without_planner():
+    ex, st = make()
+    await ex.connect()
+    page = st["ctxs"][0].pages[0]
+    assert not (await ex.run(Command("type", "4111 1111 1111 1111"))).ok and not page.keyboard.typed
+
+
+async def test_confirmation_bound_to_actual_browser_target():
+    from kus_bakisi.executors import Dispatcher
+    from kus_bakisi.pipeline import Pipeline
+    ex, st = make()
+    await ex.connect()
+    page = st["ctxs"][0].pages[0]
+    button = El()
+    page.text_map["Devam"] = [button]
+
+    async def evaluate(script):
+        return ["Ödeme yap", "/checkout", False, 10, 20]
+
+    button.evaluate = evaluate
+    asked = []
+
+    async def confirm(reason):
+        asked.append(reason)
+        page.url = "https://example.org/changed"
+        return True
+
+    p = Pipeline(lambda t: [Command("click", "Devam")], None, Dispatcher(ex, None), None)
+    report = await p.handle_text("devam", confirm)
+    assert asked and report.status == "denied" and not button.clicked
