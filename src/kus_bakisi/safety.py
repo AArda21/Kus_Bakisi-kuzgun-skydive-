@@ -49,6 +49,12 @@ def check(cmd: Command) -> Decision:
         first = normalize(arg).split()[:1]
         if first and first[0] in _SECRET_WORDS:
             return Decision("deny", "parola yazılmaz")
+    elif cmd.verb == "spotify":
+        sub = arg.split(" ", 1)[0]
+        if sub == "merge":
+            return Decision("confirm", "tüm playlistlerden yeni özel playlist oluşturulacak")
+        if sub != "list":
+            return Decision("deny", "bu Spotify işlemi desteklenmiyor")
     elif cmd.verb == "launch":
         if arg.lower().strip().removesuffix(".exe") in _DENIED_APPS:
             return Decision("deny", f"{arg} açılmaz")

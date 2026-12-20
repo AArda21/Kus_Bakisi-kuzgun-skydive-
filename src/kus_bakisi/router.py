@@ -22,6 +22,7 @@ SITES = {
     "vikipedi": "https://tr.wikipedia.org",
     "wikipedia": "https://www.wikipedia.org",
     "eba": "https://giris.eba.gov.tr",
+    "spotify": "https://open.spotify.com",
 }
 SITE_SEARCH = {"youtube": "https://www.youtube.com/results?search_query={q}"}
 OPEN_VERBS = {"git", "gir", "aç", "ac", "gidelim", "girelim", "gitsene", "girsene", "açsana"}
@@ -51,6 +52,12 @@ def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | No
     if toks[0] in ORDINALS and len(toks) >= 2 and toks[1][:5] in ("sonuç", "sonuc") and (
             len(toks) == 2 or toks[-1] in OPEN_VERBS | {"tıkla"}):
         return Command("click_nth", str(ORDINALS[toks[0]])), last_site
+    if any(t.startswith("playlist") for t in toks):
+        if any(t.startswith(("karma", "birleş", "oluştur")) for t in toks):
+            return Command("spotify", "merge"), last_site
+        if any(t.startswith(("incele", "listele", "göster")) for t in toks):
+            return Command("spotify", "list"), last_site
+        return None
     if norm in {"sekmeyi kapat", "sekme kapat", "sekmeyi kapa", "bu sekmeyi kapat"}:
         return Command("close_tab"), last_site
     if "kaydır" in toks:

@@ -19,6 +19,8 @@ class Settings:
     stt_model: str = "seda-v0.2"
     stt_model_dir: str | None = None
     vision_enabled: bool = False
+    spotify_client_id: str | None = None
+    spotify_port: int = 8888
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
@@ -41,6 +43,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         stt_model=get("STT_MODEL") or "seda-v0.2",
         stt_model_dir=get("STT_MODEL_DIR"),
         vision_enabled=get("KUS_VISION") == "1",
+        spotify_client_id=get("SPOTIFY_CLIENT_ID"),
+        spotify_port=int(get("SPOTIFY_PORT") or 8888),
     )
 
 

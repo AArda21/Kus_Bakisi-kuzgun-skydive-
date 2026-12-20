@@ -24,14 +24,18 @@ WINDOWS_VERBS = frozenset({"launch", "key", "wait"})
 
 
 class Dispatcher:
-    def __init__(self, chrome: Executor, windows: Executor):
-        self.chrome, self.windows = chrome, windows
+    def __init__(self, chrome: Executor, windows: Executor, spotify: Executor | None = None):
+        self.chrome, self.windows, self.spotify = chrome, windows, spotify
 
     async def run(self, cmd: Command) -> StepResult:
         if cmd.verb in CHROME_VERBS:
             return await self.chrome.run(cmd)
         if cmd.verb in WINDOWS_VERBS:
             return await self.windows.run(cmd)
+        if cmd.verb == "spotify":
+            if self.spotify is None:
+                return StepResult(False, "Spotify ayarlı değil")
+            return await self.spotify.run(cmd)
         if cmd.verb == "done":
             return StepResult(True)
         return StepResult(False, f"bilinmeyen komut: {cmd.verb}")
