@@ -9,7 +9,7 @@ from .commands import Command, format_command
 from .executors import StepResult
 from .providers import AllProvidersFailed, ProviderError
 from .router import is_noise, is_read_only, is_stop_word
-from .safety import check, secret_reason
+from .safety import Decision, check, secret_reason
 from .textnorm import normalize
 from .vision import ScreenCapture
 
@@ -24,11 +24,46 @@ NO_REPLAY = {"type", "type_native", "notepad_write", "uia", "key", "drag", "spot
 _ACTIONS = {"click": "tıklama", "click_name": "düğmeye basma", "click_at": "tıklama",
             "scroll": "sayfayı kaydırma", "wheel": "kaydırma", "key": "tuş gönderme",
             "type_native": "yazma", "type": "yazma", "open": "sayfayı açma",
-            "search": "arama", "spotify": "Spotify işlemi", "look": "ekranı okuma"}
+            "search": "arama", "spotify": "Spotify işlemi", "look": "ekranı okuma",
+            "notepad_write": "Not Defteri’ne yazma", "uia": "uygulama kısayolu",
+            "click_nth": "sonucu açma", "clipboard_set": "panoya kopyalama",
+            "clipboard_paste": "yapıştırma", "drag": "sürükleme", "hold": "tuşu basılı tutma",
+            "window_close": "pencereyi kapatma", "window_move": "pencereyi taşıma",
+            "window_resize": "pencere boyutlandırma", "launch": "uygulamayı açma"}
 
 
 def action_name(cmd: Command) -> str:
     return _ACTIONS.get(cmd.verb, "işlem")
+
+
+def explain(cmd: Command, detail: str, uncertain: bool = False) -> str:
+    """Ham kitaplık hatası, URL, pano içeriği veya dikte metnini ekrana taşıma."""
+    if cmd.verb == "spotify":
+        if "403" in detail:
+            return "Spotify erişimi reddetti (403). Uygulama iznini kontrol edin."
+        if "SPOTIFY_CLIENT_ID" in detail:
+            return "Spotify için SPOTIFY_CLIENT_ID ayarlanmamış."
+    for marker, hint in (
+        ("Chrome'a bağlan", "Chrome bağlantısı kurulamadı."),
+        ("bulunamadı", "Hedef bulunamadı."),
+        ("ekran dış", "Hedef ekran dışında."),
+        ("parola", "Yazma alanı güvenli değil."),
+        ("odağı", "Not Defteri için odak doğrulanamadı."),
+        ("değişti", "İşlem sırasında hedef değişti."),
+        ("sistemde yok", "Masaüstü denetimi kullanılamıyor."),
+    ):
+        if marker in detail:
+            return f"Adım başarısız. {hint}"
+    if uncertain:
+        return f"{action_name(cmd).capitalize()} sonucu belirsiz. Otomatik tekrar yapılmadı."
+    return f"Adım başarısız. Denenen işlem: {action_name(cmd)}."
+
+
+async def inspect_target(pre, cmd):
+    try:
+        return await pre(cmd)
+    except Exception:
+        return Decision("deny", "hedef denetlenemedi")
 
 
 @dataclass
@@ -160,7 +195,7 @@ class Pipeline:
         pre = getattr(self.dispatcher, "preflight", None)
         initial = None
         if d.action != "deny" and pre:
-            initial = await pre(cmd)
+            initial = await inspect_target(pre, cmd)
             if initial.action == "deny" or d.action == "allow":
                 d = initial
         if self._stop.is_set() or d.reason == "acil durdurma":
@@ -176,7 +211,7 @@ class Pipeline:
                 steps.append((cmd, StepResult(False, "onaylanmadı")))
                 return "declined"
             if pre:
-                current = await pre(cmd)
+                current = await inspect_target(pre, cmd)
                 if current.action == "deny":
                     d = current
                 elif current != initial:
@@ -190,6 +225,9 @@ class Pipeline:
             steps.append((cmd, StepResult(False, d.reason)))
             return "denied"
         if cmd.verb == "done":
+            if self._read_only:
+                notes.append("Okuma için yeterli bilgi alınamadı.")
+                return "failed"
             return "done"
         private = cmd.verb in {"type", "type_native", "notepad_write", "uia", "clipboard_set", "clipboard_paste"}
         self._emit("working", action_name(cmd) if private else format_command(cmd))
@@ -214,9 +252,9 @@ class Pipeline:
             return "stopped"
         if not res.ok:
             if d.action == "confirm" or cmd.verb in NO_REPLAY:
-                notes.append(f"{action_name(cmd).capitalize()} sonucu belirsiz. Otomatik tekrar yapılmadı.")
+                notes.append(explain(cmd, res.detail, uncertain=True))
                 return "uncertain"
-            notes.append(f"Adım başarısız: {action_name(cmd)}.")
+            notes.append(explain(cmd, res.detail))
             return "failed"
         return "ok"
 
@@ -266,6 +304,9 @@ class Pipeline:
             if cmd is None:
                 feedback = "Model adım önermedi" if png else "Görüntü alınamadı"
             elif cmd.verb == "done":
+                if self._read_only:
+                    notes.append("Görüntüden yanıt alınamadı.")
+                    return "denied"
                 steps.append((Command("look"), StepResult(True)))
                 return "done"
             else:
@@ -284,7 +325,9 @@ class Pipeline:
                 break
         else:
             notes.append(f"Ekran turu sınırına ({MAX_LOOK_STEPS}) ulaşıldı.")
-        seen = " ".join(view.split())[:100] or "öğe okunamadı"
+        seen = " ".join(view.split())[:60] or "öğe okunamadı"
+        if secret_reason(view):
+            seen = "hassas içerik gizlendi"
         notes.append(f"Yapamadım. Denediğim: {tried}. Gördüğüm: {seen}.")
         if len(steps) < MAX_STEPS:
             steps.append((Command("look"), StepResult(False, feedback)))
@@ -298,14 +341,16 @@ class Pipeline:
             kw = {"history": history} if history else {}
             gen = self.planner.plan(text, self.watcher.snapshot(), failure, **kw)
             restart: str | None = None
+            received = False
             try:
                 async for cmd in gen:
+                    received = True
                     outcome = await self._step(cmd, confirm, steps, notes)
                     if outcome not in ("ok", "failed"):
                         return outcome
-                    res = steps[-1][1]
-                    if outcome == "failed" and cmd.verb == "look":
+                    if outcome == "failed" and cmd.verb in {"done", "look"}:
                         return "failed"   # ekran turu başarısızsa aynı işi yeniden planlayıp tekrar döndürme
+                    res = steps[-1][1]
                     if outcome == "failed":
                         restart = f"{format_command(cmd)}: {res.detail}"
                         notes.pop()
@@ -319,6 +364,9 @@ class Pipeline:
                 return "failed"
             finally:
                 await gen.aclose()
+            if not received or (restart is None and self._read_only):
+                notes.append("Modelden kullanılabilir yanıt alınamadı.")
+                return "failed"
             if restart is None:
                 return "ok"
             if restart == "observe":
@@ -337,5 +385,6 @@ class Pipeline:
             outcome = await self._look(confirm, steps, notes, failures=MAX_RETRIES)
             if outcome != "failed":
                 return outcome
-        notes.append("Adım başarısız.")
+        last, result = steps[-1]
+        notes.append(explain(last, result.detail))
         return "failed"

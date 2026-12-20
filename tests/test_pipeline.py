@@ -486,3 +486,47 @@ async def test_read_only_never_reuses_mutating_router_chain():
     p, _, d = mk(FakePlanner([[Command("done")]]))
     await p.handle_text("şunu bul, sil düğmesine bas", yes)
     assert not d.ran
+
+
+@pytest.mark.parametrize("cmd,detail,hint", [
+    (Command("click_name", "gizli"), "'gizli' bulunamadı", "bulunamadı"),
+    (Command("spotify", "merge"), "Spotify hatası 403: /me/playlists", "403"),
+    (Command("spotify", "merge"), "SPOTIFY_CLIENT_ID eksik", "SPOTIFY_CLIENT_ID"),
+    (Command("open", "https://example.org"), "Chrome'a bağlanılamadı", "Chrome"),
+    (Command("notepad_write", "gizli"), "Not Defteri odağı doğrulanamadı", "odak"),
+    (Command("type_native", "gizli"), "KeyError: gizli", "tekrar"),
+])
+async def test_short_failure_explanation_never_echoes_payload(cmd, detail, hint):
+    class Failing:
+        async def run(self, command):
+            return StepResult(False, detail)
+
+    p = Pipeline(lambda _: [cmd], None, Failing(), None)
+    r = await p.handle_text("işlem yap", yes)
+    assert hint in r.message and "gizli" not in r.message and len(r.message) <= 72
+
+
+async def test_no_success_for_empty_plan_or_missing_summary():
+    for script, text in [([], "garip bir istek"), ([Command("done")], "özetle")]:
+        p, _, _ = mk(FakePlanner([script]))
+        assert "Tamam" not in (await p.handle_text(text, yes)).message
+
+
+async def test_preflight_error_is_closed_and_explained():
+    class Broken(FakeDispatcher):
+        async def preflight(self, cmd):
+            raise RuntimeError("özel veri")
+
+    p, _, d = mk(disp=Broken())
+    report = await p.handle_text("tıkla", yes)
+    assert "denetlenemedi" in report.message and "özel" not in report.message and not d.ran
+
+
+async def test_sensitive_screen_label_not_echoed_in_look_error():
+    class Screen(FakeDispatcher):
+        async def run(self, cmd):
+            return StepResult(True, observation="Button | 4111 1111 1111 1111")
+
+    p, _ = look_pipe([[]], Screen())
+    r = await p.handle_text("ekrana bak", yes)
+    assert "4111" not in r.message and "Yapamadım" in r.message
