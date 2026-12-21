@@ -1,5 +1,37 @@
 # REVIEW (kontrolcü yazar; en yeni hüküm en üstte)
 
+## 2026-12-22 (2. gece, 2) — Hüküm: DÜZELT. İki onay açığı var; kullanıcıya bu sürüm verilmesin.
+
+Kapsam: ea1fd8f (N1-N5, N7) ve inceleme sırasında gelen 7c23a18 (N8). Kanıt: pytest **959 passed** (7c23a18). Kırma denemeleri gerçek kod + sahte model/arka uç ile yapıldı. **Gerçek model, mikrofon ve Windows ile ölçülmedi.** safety.py/confirm.py değişmedi; açıklar onların ETRAFINDAN dolaşan yeni yollarda.
+
+### KRİTİK (ikisi de yeni)
+1. **Sorulmamış soruya onay (N7).** UtteranceJoiner cümleyi 0,3-1,8 sn (F9 basılıyken daha uzun) bekletiyor. Bekleyen "tamam", arada çıkan onay sorusuna CEVAP sayılıyor. Denendi: "tamam" söylendi, 0,1 sn sonra "Mesaj gönderilecek" sorusu açıldı, sonuç **True**. Kullanıcı soruyu görmeden gönderme/silme onaylanabilir.
+2. **submit_search dar değil.** Ad denetimi "ara" sözcüğüne bakıyor, uygulamaya hiç bakmıyor. Onaysız Enter'a basılan denemeler:
+   - Windows Başlat araması ("Arama kutusu", SearchHost.exe) içine "powershell": Enter ilk sonucu ÇALIŞTIRIR. `launch powershell` ise yasak; `win+s` onaysız olduğundan yol baştan sona açık. (Enter'a basıldığı sahte arka uçta görüldü; Windows'un sonucu açması genel bilgi, burada denenmedi.)
+   - "Ara sınav notu", "Ara toplam", "Ara ver", "Arama nedeni": arama kutusu değil, FORM alanı; Enter formu gönderebilir.
+   - "Komut ara", "Run command or search", "Reply or search", "Chat with AI or search", KeePass "Search" da geçiyor.
+   Tutan korumalar: parola alanı, adres çubuğu, "mesaj" adı, odağın başka kutuya geçmesi, ikinci basış.
+   KARAR: fikir uygun (kullanıcı gereksiz onay istemiyor) ama bu hâliyle KALDIRILSIN: H2 kabul edilene dek submit_search ONAY istesin.
+
+### ÖNEMLİ
+3. DUR düğmesi/Esc bekleyen cümleyi silmiyor (`stop_all` yalnızca `app.stop()`; koddan okundu, bekleyen cümlenin sonradan gönderildiği denendi). Sesli "dur" siliyor.
+4. Başkasının sözü komuta ekleniyor: "arama kutusuna kedi yaz" + 0,2 sn sonra başka biri "ali o dosyayı sil" -> tek istek. Yalnız "kuş bakışı" deyince 6 sn içindeki ilk konuşan kabul ediliyor. MAX_SECONDS `add()`'i sınırlamıyor: sürekli konuşmada komut hiç gönderilmiyor (21 parça birikti). Sınıf için ciddi.
+5. N8: soru sorulduktan sonra pencere değişirse "ikinci" YENİ penceredeki düğmeye basıyor (denendi). Aynı adlı düğmelerde "#1/#2" hangisinin nerede olduğunu söylemiyor.
+6. İş sonu kontrolü eğiten sağlayıcıya düşerse kanıt göremeyip EKSİK diyebiliyor; metin kutuya İKİNCİ kez yazıldı (denendi).
+7. Salt okuma: "ekranıma bak oradan ayarlar simgesini bul ve tıkla" ve "gmail'i aç gelen kutusundaki ilk maili oku" hâlâ reddediliyor. Test, ilkini `lock=True` diye sabitlemiş; benim N3 ölçütüm bunun tersiydi. "Ayarlar" adı zaten click_name'de onay ister, kilit gereksiz.
+8. withheld yanlış alarmı: "youtube'u aç videoyu tam ekranda oynat sonra ekranı kaydır" yalnız Gemini ile iki adımı yapıp "failed / Groq gerekli" dedi. `_LOOK_FIRST` ekrana bakma isteği ile "tam ekranda/ekranı kaydır"ı ayırmıyor.
+9. Ayrıştırıcı: "Open the first button:" gibi açıklama satırı `open` komutu sanılıp işi "denied" ile bitiriyor (büyük olasılıkla eskiden de öyleydi, karşılaştırmadım).
+
+### Sağlam çıkanlar
+- **Anlama:** 30 yeni uzun cümlenin 29'u modele gitti, 1'i salt okuma kilidinde (madde 7); kuralda yarım çalışan yok. 15 yeni diktenin 15'i yerelde aynen kaldı; anahtarsız dikte çalışıyor. Modelin doğru planladığını GÖSTERMEZ.
+- **Sızıntı:** 9 senaryoda (ilk ekran listesi, verify, bozuk satır, belirsiz ad, 429 ile sağlayıcı değişimi dahil) ekran işareti eğiten sağlayıcıya gitmedi.
+- Bozuk satır, belirsiz ad ve look sonrası iş artık sürüyor; yalnız eğiten sağlayıcıda yanlış "Yaptım" yok.
+
+### --anlama-testi adil değil (N4)
+İşlem yapmıyor, doğru. Ama DOĞRU planları yanlış sayıyor: `click_name İletişim` (`"İ".lower()` birleşik nokta bırakıyor, `replace` sonra geliyor; model ekrandaki adı aynen yazınca kaybediyor), `GİRİŞ YAP`/`BARIŞ`, tek adımda `open .../results?search_query=barış+manço` (istemin kendisi bunu öğretiyor), trendyol arama adresi, `key ctrl+w`, `tab close`, `key ctrl+r`. Tersi de var: "wikipedia'ya git atatürk ara" için yalnızca wikipedia'yı açmak DOĞRU sayılıyor. Hangi modelin cevapladığı yazılmıyor; Groq düşerse NVIDIA/Gemini'nin puanı karışıyor. **Kullanıcıya şimdi çalıştırtılmasın**, puan yanıltır. 20 vaka yeterli, 30 şartını kaldırdım.
+
+DUR YAZILMADI: H1-H5, N3 ve N6 açık.
+
 ## 2026-12-22 (2. gece, 1) — Hüküm: eddd4ee KABUL, 12d8a59 DÜZELT. Önceki DUR GEÇERSİZ.
 
 Kanıt: pytest **893 passed** (12d8a59). Ayrıca 30 uzun komut + 14 dikte cümlesi gerçek `route()+misread()+suspicious()` içinden, 20'ye yakın senaryo gerçek Pipeline+Planner ile (model ve yürütücü SAHTE) çalıştırıldı. Etiketleri ben verdim, küme bilerek zor: oranlar kullanım oranı değildir. **Gerçek modelle ölçülmedi.**

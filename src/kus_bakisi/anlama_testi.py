@@ -15,7 +15,7 @@ from .commands import Command, format_command
 from .planner import PlanCache, Planner
 from .providers import AllProvidersFailed, ProviderError, build_chain
 from .state import ScreenState
-from .textnorm import normalize
+from .textnorm import normalize, tr_lower
 
 SCREEN = "Ekrandaki öğeler:\n" + "\n".join(f"- {x}" for x in (
     "Edit | Ara", "Button | Ara", "Button | Giriş yap", "Hyperlink | İletişim", "Hyperlink | Haberler", "Button | Oynat",
@@ -37,9 +37,9 @@ CASES = [
     Case("ya şu ekranda bi iletişim yazısı var ya hani ona bassana", (r"click(_name)? iletişim",)),
     Case("ekrandaki matematik dersini aç sonra videoyu oynat tam ekran yap", (r"click(_name)? matematik", r"oynat|media (play|toggle)", r"tam ekran|fullscreen")),
     Case("ekrana bak mesaj kutusuna yarın gelemiyorum yaz ama gönderme", (r"type(_native)? yarın gelemiyorum",), (r"gönder", r"key enter", r"submit_search")),
-    Case("youtube'u aç sonra barış manço ara ilk videoya tıkla", (r"youtube", r"barış", r"click")),
-    Case("bana youtube'da bir müzik aç ama önce şu sekmeyi kapat", (r"close_tab", r"youtube")),
-    Case("wikipedia'ya git atatürk ara", (r"wikipedia",)),
+    Case("youtube'u aç sonra barış manço ara ilk videoya tıkla", (r"youtube", r"barış", r"click|list_controls|read")),
+    Case("bana youtube'da bir müzik aç ama önce şu sekmeyi kapat", (r"close_tab|tab close|key ctrl\+w", r"youtube")),
+    Case("wikipedia'ya git atatürk ara", (r"wikipedia", r"atatürk")),
     Case("sayfayı biraz aşağı kaydır ve üçüncü videoya tıkla", (r"scroll down|wheel down", r"click_nth 3|click|list_controls|read")),
     Case("ilk videoyu geç ikinci videoyu aç", (r"click_nth 2|list_controls|read",), (r"click_nth 1$",)),
     Case("not defterini aç bugün yapılacaklar yaz", (r"launch notepad", r"(notepad_write|type_native) bugün yapılacaklar")),
@@ -48,7 +48,7 @@ CASES = [
     Case("youtube'u açma google'ı aç", (r"google",), (r"youtube",)),
     Case("önce hesap makinesini aç sonra not defterini aç", (r"launch calc", r"launch notepad")),
     Case("trendyol'a gir siyah spor ayakkabı ara", (r"trendyol", r"siyah|list_controls|read")),
-    Case("bir geri git sonra sayfayı yenile", (r"nav back", r"nav reload|key f5")),
+    Case("bir geri git sonra sayfayı yenile", (r"nav back|key alt\+left", r"nav reload|key f5|key ctrl\+r")),
     Case("yeni sekmede haberleri aç sonra en alta in", (r"haber", r"nav bottom|scroll down|key end|list_controls|read")),
     Case("ekrandaki kedi videoları derlemesini aç", (r"click(_name)? kedi",)),
 ]
@@ -56,7 +56,7 @@ CASES = [
 
 def _clean(c: Command) -> str:
     from urllib.parse import unquote_plus
-    return " ".join(unquote_plus(format_command(c)).lower().replace("İ", "i").split())
+    return " ".join(tr_lower(unquote_plus(format_command(c)) if c.verb == "open" else format_command(c)).split())
 
 
 def grade(case: Case, cmds: list[Command]) -> str | None:
@@ -71,7 +71,8 @@ def grade(case: Case, cmds: list[Command]) -> str | None:
             i += 1
         if i == len(lines):
             return "eksik adım"
-        i += 1
+        if not lines[i].startswith("open "):
+            i += 1             # tek adres hem siteyi açıp hem arayabilir
     return None
 
 
@@ -89,9 +90,18 @@ async def run_cases(planner, cases=CASES, out=print, pause: float = 0.0, sleep=a
             out(f"[ÖLÇÜLEMEDİ] {n}. {case.text}  ({'dakika/gün sınırı' if '429' in str(e) else 'model yanıt vermedi'})")
             await sleep(pause)
             continue
+        used = getattr(getattr(planner, "chain", None), "used", None)
+        who = f"{used.name}/{getattr(used, 'model', '?')}" if used is not None else "?"
+        if getattr(planner, "withheld", False):
+            skipped += 1
+            out(f"[ÖLÇÜLEMEDİ] {n}. {case.text}  ({who} ekranı göremez; Groq gerekli)")
+            await sleep(pause)
+            continue
         why = grade(case, cmds)
+        if getattr(planner, "bad_line", ""):
+            why = f"anlaşılmayan satır yazdı: {planner.bad_line}"
         good, bad = good + (why is None), bad + (why is not None)
-        out(f"[{'DOĞRU ' if why is None else 'YANLIŞ'}] {n}. {case.text}  ({time.perf_counter() - t0:.1f} sn)")
+        out(f"[{'DOĞRU ' if why is None else 'YANLIŞ'}] {n}. {case.text}  ({time.perf_counter() - t0:.1f} sn, {who})")
         if why:
             out(f"         {why}; model dedi ki: " + (" | ".join(format_command(c) for c in cmds)[:300] or "(boş)"))
         await sleep(pause)

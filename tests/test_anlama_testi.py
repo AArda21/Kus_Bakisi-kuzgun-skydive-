@@ -42,3 +42,15 @@ def test_module_builds_no_executor():
     from kus_bakisi import anlama_testi
     src = inspect.getsource(anlama_testi)
     assert "Dispatcher" not in src and "KusBakisi(" not in src and "screenshot" not in src
+
+
+def test_fair_to_equivalent_plans():
+    by = lambda part: next(c for c in CASES if part in c.text)
+    for part, plan in [
+        ("iletişim", "click_name İletişim|done"), ("giriş yap", "click_name GİRİŞ YAP|done"),
+        ("barış manço ara", "open https://www.youtube.com/results?search_query=Barış+Manço|click_nth 1|done"),
+        ("trendyol", "open https://www.trendyol.com/sr?q=siyah%20spor%20ayakkabı|done"),
+        ("şu sekmeyi kapat", "key ctrl+w|open https://www.youtube.com"), ("şu sekmeyi kapat", "tab close|open https://youtube.com"),
+        ("geri git", "nav back|key ctrl+r"), ("wikipedia", "open https://tr.wikipedia.org/wiki/Atatürk|done")]:
+        assert grade(by(part), cmds(plan)) is None, plan
+    assert grade(by("wikipedia"), cmds("open https://www.wikipedia.org|done")) == "eksik adım"

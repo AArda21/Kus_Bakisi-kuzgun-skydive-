@@ -88,3 +88,62 @@ async def test_wake_word_plus_stop_is_immediate():
     r = Rig()
     await r.say("kuş bakışı dur")
     assert r.got == ["dur"]
+
+
+async def test_waiting_tamam_never_answers_a_later_question():
+    """H1: soru açılmadan söylenen söz, birleştirici beklerken açılan sorunun cevabı olamaz."""
+    from kus_bakisi.__main__ import SpeechGate
+    from kus_bakisi.confirm import VoiceConfirm
+    voice, commands = VoiceConfirm(timeout=0.3), []
+    gate = SpeechGate(voice)
+
+    async def on_command(t):
+        commands.append(t)
+
+    async def on_text(t):
+        voice.feed(t)
+    j = UtteranceJoiner(on_command, delay=lambda t: 0.05)
+
+    async def final(t, held=False):
+        def direct(x):
+            answer = gate.final()
+            return is_stop_word(x) or answer
+        await route_final(t, WAKE, held, direct, j, on_text)
+    await final("tamam", held=True)
+    ask = asyncio.create_task(voice("Mesaj gönderilecek"))
+    await asyncio.sleep(0.12)
+    assert commands == ["tamam"] and voice.pending                # soru hâlâ bekliyor
+    await asyncio.sleep(0.25)
+    assert await ask is False
+    gate.partial()                                                  # konuşma sorudan ÖNCE başladı
+    await asyncio.sleep(0.02)
+    ask = asyncio.create_task(voice("Mesaj gönderilecek"))
+    await asyncio.sleep(0.02)
+    await final("evet", held=True)
+    assert voice.pending
+    gate.partial()                                                  # soru ekrandayken başlayan "evet"
+    await final("evet")
+    assert await ask is True
+
+
+async def test_other_people_cannot_extend_the_command():
+    r = Rig()
+    await r.say("not defterini aç", held=True)
+    await r.say("ali o dosyayı kopyala")                          # F9 bırakıldıktan sonra başkası
+    await asyncio.sleep(0.12)
+    assert r.got == ["not defterini aç"]
+    dropped = []
+    await r.say("kuş bakışı arama kutusuna kedi yaz")
+    await route_final("ali o dosyayı sil", WAKE, False, None, r.j, r.on_text, dropped.append)
+    await asyncio.sleep(0.12)
+    assert r.got == ["not defterini aç"] and dropped
+
+
+async def test_endless_chatter_is_capped():
+    r = Rig()
+    r.j.MAX_WAKE_SECONDS = 0.2
+    await r.say("kuş bakışı google aç")
+    for _ in range(12):
+        await asyncio.sleep(0.03)
+        r.j.partial()
+    assert r.got == ["google aç"]

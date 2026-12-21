@@ -16,8 +16,8 @@ from .trace import is_loop
 from .commands import Command, format_command, parse_line
 from .executors import StepResult
 from .providers import AllProvidersFailed, ProviderError
-from .router import is_noise, is_read_only, is_stop_word, only_dictated_reads
-from .safety import Decision, check, secret_reason
+from .router import opens_then_reads, is_noise, is_read_only, is_stop_word, only_dictated_reads
+from .safety import Decision, check, secret_reason, is_risky_name
 from .workflows import parse_workflow_command
 from . import research as rs
 from .textnorm import normalize, tr_lower
@@ -27,7 +27,7 @@ Confirm = Callable[[str], Awaitable[bool]]
 NO_MODEL_MSG = "Model şu an yok, yalnızca basit komutlar çalışır"
 MAX_ROUNDS = 8
 MAX_ROUNDS_COMPLEX = 12
-_LOOK_FIRST = re.compile(r"\bekran(?:ım|ı|a|da|dan|ımı|ıma|ımda|ımdan|daki|ımdaki)\b")
+_LOOK_FIRST = re.compile(r"(?<!tam )\bekran(?:ım|ı|a|da|dan|ımı|ıma|ımda|ımdan|daki|ımdaki)\b(?!\s+(?:biraz\s+)?(?:kaydır|aşağı|yukarı|kapat|böl|paylaş|kilitle|yansıt|büyüt|küçült))")
 CHOICE_SECONDS = 30.0
 _CHOICE_WORDS = {w: i for i, ws in enumerate((("bir", "birinci", "birincisi", "ilki", "1"), ("iki", "ikinci", "ikincisi", "2"),
                                               ("üç", "üçüncü", "üçüncüsü", "3"), ("dört", "dördüncü", "dördüncüsü", "4"),
@@ -124,6 +124,8 @@ class Pipeline:
         self.profiles = profiles
         self.ctx = ContextMemory()
         self._choice: tuple[str, list[str], float] | None = None
+        self._choice_seen = ("", None)
+        self._open_and_read = self._page_read = False
         self.timers: dict[int, asyncio.Task] = {}
         self._timer_seq = 0
         self._in_workflow = False
@@ -266,6 +268,9 @@ class Pipeline:
             return "planner", await self._choose(picked, confirm, steps, notes)
         self._choice = None
         self._read_only = force_read_only or is_read_only(text)
+        # "gmail'i aç ilk maili oku": izinler yalnızca bu ilk cümleden çıkar ve değişmez.
+        self._open_and_read = self._read_only and not force_read_only and opens_then_reads(text)
+        self._page_read = False
         if not self._read_only and self.researcher is not None and self.projects is not None:
             handled = await self._research_flow(text, confirm, steps, notes)
             if handled is not None:
@@ -379,13 +384,21 @@ class Pipeline:
             notes.append("Prompt panoya kopyalandı; Claude sayfasına Ctrl+V ile yapıştır.")
         return "ok" if out in ("ok", "declined") else out
 
+    def _may_open(self, cmd: Command) -> bool:
+        """Aç-ve-oku isteğinde gezinme izni. Sayfa okunduktan sonra yeni adres açılmaz; riskli adlı öğeye hiç basılmaz."""
+        if not self._open_and_read:
+            return False
+        if cmd.verb in {"open", "search", "launch"}:
+            return not self._page_read
+        return cmd.verb in {"scroll", "click_nth", "wait"} or (cmd.verb in {"click", "click_name"} and not is_risky_name(cmd.arg))
+
     async def _step(self, cmd: Command, confirm: Confirm, steps, notes) -> str:
         if self._stop.is_set():
             return "stopped"
         if len(steps) >= MAX_STEPS and cmd.verb != "done":
             notes.append(f"Adım sınırına ({MAX_STEPS}) ulaşıldı.")
             return "limit"
-        if self._read_only and cmd.verb not in {"read", "selection", "note_list", "project_show", "list_controls", "look", "answer", "done"}:
+        if self._read_only and not self._may_open(cmd) and cmd.verb not in {"read", "selection", "note_list", "project_show", "list_controls", "look", "answer", "done"}:
             notes.append("Salt okuma modunda bu işleme izin verilmedi.")
             steps.append((Command(cmd.verb), StepResult(False, "salt okuma")))
             return "denied"
@@ -466,6 +479,8 @@ class Pipeline:
             except Exception:
                 res = StepResult(False, "işlem sonucu alınamadı")
         steps.append((cmd, res))
+        if cmd.verb in {"read", "selection", "list_controls"}:
+            self._page_read = True
         if res.ok:
             self.ctx.note(cmd)
         if self.trace is not None:
@@ -684,9 +699,17 @@ class Pipeline:
         i = _CHOICE_WORDS.get(normalize(text))
         return i if i is not None and i < len(self._choice[1]) else None
 
+    def _choice_state(self, name: str):
+        fn = getattr(getattr(self.dispatcher, "native", None), "choice_state", None)
+        return fn(name) if fn else None
+
     async def _choose(self, index: int, confirm: Confirm, steps, notes) -> str:
         task, opts, _ = self._choice
         self._choice = None
+        name, seen = self._choice_seen
+        if seen != self._choice_state(name):
+            notes.append("Ekran değişti, tıklamadım. İsteği tekrar söyle.")
+            return "failed"
         cmd = Command("click_name", opts[index])
         outcome = await self._step(cmd, confirm, steps, notes)      # risk denetimi ve onay aynen geçerli
         if outcome != "ok":
@@ -725,6 +748,9 @@ class Pipeline:
                     if cmd.verb != "done" and self._uac_open():
                         notes.append(RECOVERY_MESSAGES["dialog"])   # UAC/güvenlik penceresine asla dokunma
                         return "failed"
+                    if verified and cmd.verb in {"type", "type_native", "notepad_write"} and any(c == cmd and r.ok for c, r in steps):
+                        history.append((cmd, "Bu metin zaten yazıldı, yeniden yazılmadı."))
+                        continue
                     outcome = await self._step(cmd, confirm, steps, notes)
                     if outcome == "done" and cmd.verb == "done" and not verified and not self._read_only and steps:
                         break   # bitti denildi: aşağıda ekrandan kontrol edilecek
@@ -738,7 +764,9 @@ class Pipeline:
                             if len(opts) > 1:
                                 notes.pop()
                                 self._choice = (text, opts, asyncio.get_running_loop().time() + CHOICE_SECONDS)
-                                notes.append("Hangisi? " + "  ".join(f"{i}) {o}" for i, o in enumerate(opts, 1)) + '  "Birinci" ya da "ikinci" de.')
+                                self._choice_seen = (cmd.arg, self._choice_state(cmd.arg))
+                                shown = steps[-1][1].observation.partition(": ")[2].replace("; ", "  ")
+                                notes.append(f'Hangisi? {shown}  "Birinci" ya da "ikinci" de.')
                             return "failed"            # not: adaylar HUD'da
                         notes.pop()
                         history.append((cmd, steps[-1][1].observation + ". Hiçbirine tıklanmadı; türünü ekleyerek seç, örn. click_name Ara (Edit)"))

@@ -225,10 +225,21 @@ _READ_REQUEST = re.compile(
 _TARGET_DEEDS = {"tıkla", "tıklat", "bas", "aç", "başlat", "oynat", "çal", "seç", "gir", "yaz"}
 
 
+_DESTROY = re.compile(r"\b(?:sil|gonder|ode|satin|indir|kaldir|siparis)")
+
+
+def opens_then_reads(text: str) -> bool:
+    """"gmail'i aç ilk maili oku": önce açma/arama, sonra okuma isteyen cümle."""
+    w = normalize(text).split()
+    deeds = [i for i, t in enumerate(w) if t in {"aç", "açıp", "git", "gidip", "gir", "girip", "ara", "arayıp", "tıkla", "tıklayıp"}]
+    reads = [i for i, t in enumerate(w) if _READ_REQUEST.fullmatch(safety_text(t))]
+    return bool(deeds and reads and deeds[0] < reads[-1]) and not _DESTROY.search(safety_text(text))
+
+
 def is_read_only(text: str) -> bool:
     """Bu karar yalnızca ilk kullanıcı cümlesinden verilir."""
     hits = _READ_REQUEST.findall(safety_text(text))
-    if hits and all(h.startswith("bul") for h in hits) and set(normalize(text).split()) & _TARGET_DEEDS and not is_risky_name(text):
+    if hits and all(h.startswith("bul") for h in hits) and set(normalize(text).split()) & _TARGET_DEEDS and not _DESTROY.search(safety_text(text)):
         return False      # "arama kutusunu bul ve tıkla": bul burada okuma değil, hedefi bulmak
     return bool(hits)
 

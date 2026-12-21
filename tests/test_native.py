@@ -507,28 +507,63 @@ async def test_pointer_drift_after_move_cancels_action(cmd):
     assert len(r.steps) == 1 and not r.steps[0][1].retryable
 
 
-async def test_submit_search_only_in_the_search_box_we_just_typed_into():
-    b = FakeBackend()
-    b.focused = ElementInfo("Ara", control_type="Edit", identity=(1,))
-    b.keys = []
-    b.key_down = lambda k: b.keys.append(k)
-    b.key_up = lambda k: None
+class SearchBackend(FakeBackend):
+    def __init__(self, exe="chrome.exe", field="Ara", ctype="Edit", password=False):
+        super().__init__()
+        self.win, self.exe, self.keys = 7, exe, []
+        self.focused = ElementInfo(field, password, ctype, (1,))
+
+    def window_info(self):
+        return (self.win, "başlık", self.exe)
+
+    def key_down(self, k):
+        self.keys.append(k)
+
+    def key_up(self, k):
+        pass
+
+
+GO = Command("submit_search")
+
+
+async def _type_then_preflight(b, text="kedi"):
     ex = NativeExecutor(b)
-    go = Command("submit_search")
-    assert not (await ex.run(go)).ok and b.keys == []                      # yazmadan olmaz
-    assert (await ex.run(Command("type_native", "kedi"))).ok
-    assert (await ex.run(go)).ok and b.keys == ["enter"]
-    assert not (await ex.run(go)).ok and b.keys == ["enter"]               # ikinci kez basmaz
-    for field in (ElementInfo("Ara", control_type="Edit", identity=(2,)),            # odak başka kutuya geçmiş
-                  ElementInfo("Mesaj yaz veya ara", control_type="Edit", identity=(1,)),
-                  ElementInfo("Adres ve arama çubuğu", control_type="Edit", identity=(1,)),
-                  ElementInfo("Ara", True, "Edit", (1,)), ElementInfo("Ara", control_type="Button", identity=(1,)),
-                  ElementInfo("Ara ve satın al", control_type="Edit", identity=(1,)), None):
-        b.focused = ElementInfo("Ara", control_type="Edit", identity=(1,))
-        await ex.run(Command("type_native", "kedi"))
-        b.focused = field
-        assert not (await ex.run(go)).ok, field
-    assert b.keys == ["enter"]
+    await ex.run(Command("type_native", text))
+    return ex, (await ex.preflight(GO)).action
+
+
+async def test_submit_search_is_free_only_in_a_real_browser_search_box():
+    b = SearchBackend()
+    ex, action = await _type_then_preflight(b)
+    assert action == "allow" and (await ex.run(GO)).ok and b.keys == ["enter"]
+    assert not (await ex.run(GO)).ok and b.keys == ["enter"]                       # denetimsiz ikinci basış yok
+    assert (await ex.preflight(GO)).action == "confirm"                             # yeniden yazmadan onaysız olmaz
+
+
+@pytest.mark.parametrize("exe,field,text", [
+    ("SearchHost.exe", "Arama kutusu", "powershell"), ("StartMenuExperienceHost.exe", "Ara", "cmd"), ("explorer.exe", "Ara", "x"),
+    ("bilinmeyen.exe", "Ara", "x"), ("WhatsApp.exe", "Ara", "x"),
+    ("chrome.exe", "Ara sınav notu", "90"), ("chrome.exe", "Ara toplam", "5"), ("chrome.exe", "Ara ver", "x"), ("chrome.exe", "Arama nedeni", "x"),
+    ("chrome.exe", "Komut ara", "x"), ("Code.exe", "Run command or search", "x"), ("chrome.exe", "Reply or search", "x"),
+    ("chrome.exe", "Mesaj yaz veya ara", "x"), ("chrome.exe", "Adres ve arama çubuğu", "x"), ("chrome.exe", "Ara", "/sil"), ("chrome.exe", "Ara", ">komut")])
+async def test_submit_search_elsewhere_asks_first(exe, field, text):
+    b = SearchBackend(exe, field)
+    _, action = await _type_then_preflight(b, text)
+    assert action == "confirm" and b.keys == []
+
+
+async def test_submit_search_target_must_not_change():
+    b = SearchBackend()
+    ex, _ = await _type_then_preflight(b)
+    b.focused = ElementInfo("Mesaj", control_type="Edit", identity=(2,))
+    assert not (await ex.run(GO)).ok and b.keys == []
+    b = SearchBackend()                                            # araya başka adım girerse onay ister
+    ex = NativeExecutor(b)
+    await ex.run(Command("type_native", "kedi"))
+    await ex.run(Command("wheel", "down"))
+    assert (await ex.preflight(GO)).action == "confirm"
+    for bad in (SearchBackend(password=True), SearchBackend("KeePass.exe", "Search"), SearchBackend(ctype="Button")):
+        assert (await NativeExecutor(bad).preflight(GO)).action == "deny"
 
 
 def test_plain_enter_still_needs_confirmation():

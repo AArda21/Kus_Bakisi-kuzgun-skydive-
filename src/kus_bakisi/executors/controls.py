@@ -50,7 +50,7 @@ def split_nth(name: str) -> tuple[str, int]:
 def choices(observation: str) -> list[str]:
     """Belirsizlik gözlemindeki seçenekleri tek öğeyi gösteren click_name adlarına çevirir."""
     out, seen = [], {}
-    for name, kind in re.findall(r"\d\) (.+?) \(([^()]*)\)(?=; |$|\.)", observation):
+    for name, kind in re.findall(r"\d\) (.+?) \(([^()]*)\)(?=; |$|\.| \[)", observation):
         key = f"{name} ({kind})" if kind.lower() in _HINTS else name
         seen[key] = seen.get(key, 0) + 1
         out.append((key, seen[key]))
@@ -114,4 +114,15 @@ def pick(want: str, cands: list[Candidate]) -> Pick:
 
 
 def options_text(opts: tuple[Candidate, ...]) -> str:
-    return "; ".join(f"{i}) {c.name[:40]} ({c.ctype or 'öğe'})" for i, c in enumerate(opts, 1))
+    names = [(c.name, c.ctype) for c in opts]
+    return "; ".join(f"{i}) {c.name[:40]} ({c.ctype or 'öğe'})" + (f" [{_where(c, opts)}]" if names.count((c.name, c.ctype)) > 1 else "")
+                     for i, c in enumerate(opts, 1))
+
+
+def _where(c: Candidate, opts: tuple[Candidate, ...]) -> str:
+    """Aynı adlıları ayırt ettiren göreli konum: "üstteki", "sağdaki" ya da "sol alttaki"."""
+    same = [o for o in opts if (o.name, o.ctype) == (c.name, c.ctype)]
+    ys, xs = [o.y for o in same], [o.x for o in same]
+    v = "" if max(ys) - min(ys) < 20 else "üst" if c.y == min(ys) else "alt" if c.y == max(ys) else "orta"
+    h = "" if max(xs) - min(xs) < 20 else "sol" if c.x == min(xs) else "sağ" if c.x == max(xs) else "orta"
+    return " ".join(p for p in (h, v) if p) or "aynı yerde"

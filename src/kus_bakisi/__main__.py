@@ -6,7 +6,7 @@ import threading
 from pathlib import Path
 
 from .api import KusBakisi
-from .audio import listen
+from .audio import UtteranceJoiner, listen
 from .config import load_dotenv, load_settings
 from .confirm import VoiceConfirm
 from .executors.desktop import init_dpi
@@ -30,6 +30,22 @@ def make_ui(on_submit, on_stop, on_confirm):
         return HudOverlay(on_submit=on_submit, on_stop=on_stop, on_confirm=on_confirm)
     except ImportError:
         return StatusStrip()
+
+
+class SpeechGate:
+    """Konuşmanın ne zaman başladığını tutar: soru açılmadan başlayan söz o sorunun cevabı olamaz."""
+
+    def __init__(self, voice: VoiceConfirm):
+        self.voice, self._start = voice, None
+
+    def partial(self) -> None:
+        if self._start is None:
+            self._start = asyncio.get_running_loop().time()
+
+    def final(self) -> bool:
+        """Bu kesinleşen söz bekleyen sorunun cevabı mı? (konuşma başlangıcını sıfırlar)"""
+        start, self._start = self._start, None
+        return self.voice.opened_before(asyncio.get_running_loop().time() if start is None else start)
 
 
 def partial_handler(app: KusBakisi, voice: VoiceConfirm, strip: StatusStrip):
@@ -70,6 +86,9 @@ def main() -> None:
     def stop_all() -> None:
         if holder.get("app") is not None:
             holder["app"].stop()
+        loop, joiner = holder.get("loop"), holder.get("joiner")
+        if loop is not None and joiner is not None:
+            loop.call_soon_threadsafe(joiner.clear)      # beklettiğimiz yarım cümle de iptal
 
     def confirm_click(ok: bool) -> None:
         loop = holder.get("loop")
@@ -95,16 +114,36 @@ def main() -> None:
                     app.stop()
                     voice.feed(text)
                     return
-                if voice.feed(text):             # bekleyen onay cevabı
+                if app.pipeline.choice_index(text) is not None and not voice.pending:
+                    await on_command(text)
                     return
+                voice.feed(text)                 # yalnızca soru ekrandayken başlayan söz buraya gelir
+
+            async def on_command(text: str) -> None:
+                """Birleştirilmiş cümle: her zaman yeni istek, hiçbir zaman onay cevabı değil."""
+                if voice.pending:
+                    return                       # önce ekrandaki soru yanıtlanmalı
+                strip.set("working", text)       # ne duyduğumuz çalışmadan önce görünsün
                 t = asyncio.create_task(app.handle_text(text, voice))
                 tasks.add(t)
                 t.add_done_callback(tasks.discard)
                 t.add_done_callback(lambda f: f.cancelled() or f.exception() is None
                                     or strip.set("error", str(f.exception())))
 
-            await listen(settings, on_text, on_partial=partial_handler(app, voice, strip),
-                         bypass=lambda t: is_stop_word(t) or voice.pending or app.pipeline.choice_index(t) is not None)
+            gate = SpeechGate(voice)
+            show = partial_handler(app, voice, strip)
+            joiner = holder["joiner"] = UtteranceJoiner(on_command)
+
+            def on_partial(text: str) -> None:
+                gate.partial()
+                show(text)
+
+            def direct(text: str) -> bool:
+                answer = gate.final()            # her kesin sözde bir kez: başlangıcı sıfırlar
+                return is_stop_word(text) or answer or app.pipeline.choice_index(text) is not None
+
+            await listen(settings, on_text, on_partial=on_partial, bypass=direct, joiner=joiner,
+                         on_drop=lambda m: strip.set("error", m))
         except Exception as e:  # noqa: BLE001 - kullanıcıya şeritte göster
             strip.set("error", str(e))
             print("HATA:", e)

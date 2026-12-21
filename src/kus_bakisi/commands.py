@@ -46,6 +46,8 @@ def _tidy(line: str) -> str:
 def looks_like_command(line: str) -> bool:
     """Komut olması niyetlenmiş ama çözülemeyen satır mı ("click_id 7", argümansız "click_name")? Düz açıklama değil."""
     word = _tidy(line).partition(" ")[0]
+    if word != word.lower() or line.rstrip().endswith(":"):
+        return False          # "Open the first button:" gibi açıklama satırı
     return bool(re.fullmatch(r"[a-z]+(?:_[a-z]+)+", word)) or word.lower() in VERBS
 
 
@@ -66,7 +68,7 @@ def parse_line(line: str) -> Command | None:
             return None
         secs = max(0.0, min(float(MAX_WAIT), secs))
         return Command("wait", str(int(secs)) if secs == int(secs) else str(secs))
-    if not arg:
+    if not arg or (verb == "open" and " " in arg):
         return None
     return Command(verb, arg)
 

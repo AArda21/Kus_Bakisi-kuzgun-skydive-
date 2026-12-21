@@ -67,17 +67,17 @@ def is_manager(name: str) -> bool:
     return any(m in name.casefold() for m in _MANAGERS)
 
 
-_NOT_SEARCH = ("mesaj", "yorum", "message", "comment", "adres", "address", "url", "posta", "mail", "konu", "alıcı", "yanıt", "cevap", "gönder")
+_BROWSERS = {"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe"}
+_SEARCH_NAMES = {"ara", "arama", "arama yap", "arama kutusu", "arama çubuğu", "search", "search box", "google'da ara", "google'da arayın",
+                 "youtube'da ara", "search youtube", "search google", "vikipedi içinde ara", "search wikipedia"}
 
 
-def search_box(el: ElementInfo | None) -> bool:
-    """Enter'ın yalnızca arama başlattığı kutu mu? Şüphede False (o zaman normal, onaylı Enter kullanılır)."""
+def search_box(el: ElementInfo | None, window: tuple, text: str) -> bool:
+    """Enter'ın yalnızca arama başlattığı kutu mu? Tarayıcıda, adı birebir listede. Şüphede False: Enter onay ister."""
     from ..textnorm import tr_lower
-    from .controls import is_search_name
-    if not editable(el):
+    if not editable(el) or str(window[2]).lower() not in _BROWSERS or text.lstrip()[:1] in {"/", ">"}:
         return False
-    name = tr_lower(el.name)
-    return is_search_name(name) and not is_risky_name(el.name) and not any(w in name for w in _NOT_SEARCH)
+    return " ".join(tr_lower(el.name).split()).replace("’", "'") in _SEARCH_NAMES
 
 
 def editable(el: ElementInfo | None) -> bool:
@@ -91,8 +91,16 @@ class NativeExecutor:
         self._approved_clipboard = None
         self._window = None
         self._shortcut = None
+        self._submit = None
         self._typed = None       # son yazılan kutunun kimliği (submit_search için)
         self._pointer = None
+
+    def choice_state(self, name: str):
+        """"Hangisi?" sorusu anındaki pencere ve adaylar; cevap geldiğinde aynı mı diye karşılaştırılır."""
+        try:
+            return self.b.window_info()[0], self.b.resolve(name).options
+        except Exception:  # noqa: BLE001
+            return None
 
     def foreground_app(self) -> str:
         """Ön plandaki uygulamanın exe adı (küçük harf); bilinmiyorsa ''."""
@@ -197,6 +205,8 @@ class NativeExecutor:
     def _run_sync(self, cmd: Command) -> StepResult:
         checkpoint()
         v, arg = cmd.verb, cmd.arg
+        if v != "submit_search":
+            self._typed = None           # yazma ile Enter arasında başka adım olursa onaysız yol kapanır
         if v in {"uia", "notepad_write"}:
             return self._run_shortcut(cmd)
         if v in {"window_move", "window_resize", "window_close"}:
@@ -261,13 +271,13 @@ class NativeExecutor:
             if not editable(field):
                 return StepResult(False, "parola veya doğrulanamayan alan")
             self.b.write(arg)
-            self._typed = field.identity
+            self._typed = (self.b.window_info()[0], field.identity, arg) if hasattr(self.b, "window_info") else None
             return StepResult(True)
         if v == "submit_search":
-            typed, self._typed = self._typed, None
-            field = self.b.focused_element()
-            if typed is None or not search_box(field) or field.identity != typed:
-                return StepResult(False, "az önce yazılan arama kutusu doğrulanamadı")
+            seen, self._submit = self._submit, None
+            self._typed = None
+            if seen is None or seen != (self.b.window_info()[0], self.b.focused_element()):
+                return StepResult(False, "yazılan kutu değişti", retryable=False)
             checkpoint()
             self.b.key_down("enter")
             self.b.key_up("enter")
@@ -366,7 +376,19 @@ class NativeExecutor:
                     return Decision("deny", "parola alanına yazılmaz")
                 if el.control_type.strip().lower() not in TEXT_CONTROL_TYPES:
                     return Decision("confirm", "yazılacak alan türü belirsiz (parola kutusu olabilir)")
+            elif v == "submit_search":
+                win = await asyncio.to_thread(self.b.window_info)
+                el = await asyncio.to_thread(self.b.focused_element)
+                self._submit = None
+                if not editable(el) or is_manager(" ".join(map(str, win[1:]))):
+                    return Decision("deny", "arama kutusu odakta değil")
+                self._submit = (win[0], el)
+                t = self._typed
+                if t is not None and t[:2] == (win[0], el.identity) and search_box(el, win, t[2]):
+                    return Decision("allow", target=(win[0], el))
+                return Decision("confirm", "Enter'a basılacak", (win[0], el))
             elif v == "key":
+                self._typed = None
                 win = await asyncio.to_thread(self.b.window_info)
                 el = await asyncio.to_thread(self.b.focused_element)
                 if el and el.is_password:

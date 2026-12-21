@@ -17,15 +17,21 @@ class VoiceConfirm:
     def __init__(self, timeout: float = 15.0):
         self.timeout = timeout
         self._fut: asyncio.Future | None = None
+        self._opened = 0.0
 
     async def __call__(self, reason: str) -> bool:
-        self._fut = asyncio.get_running_loop().create_future()
+        loop = asyncio.get_running_loop()
+        self._fut, self._opened = loop.create_future(), loop.time()
         try:
             return await asyncio.wait_for(self._fut, self.timeout)
         except asyncio.TimeoutError:
             return False  # sessizlik = onaylanmadı
         finally:
             self._fut = None
+
+    def opened_before(self, moment: float) -> bool:
+        """Soru, `moment` anında (konuşma başlarken) zaten ekranda mıydı? Önce söylenen söz cevap sayılmaz."""
+        return self.pending and self._opened <= moment
 
     @property
     def pending(self) -> bool:

@@ -14,7 +14,7 @@ Seçenekler: `KUS_UI=panel` (Edge/Chrome uygulama penceresinde web paneli), `KUS
 - İz günlüğü `%LOCALAPPDATA%\KusBakisi\iz.jsonl`: yalnızca eylem türü ve sonucu; yazılan metin, pano ve arama içeriği kaydedilmez. Kapatmak için `KUS_IZ=0`.
 
 ## Dürüst sınırlar (neler denendi, neler denenmedi)
-Denendi (otomatik testler, 956): yönlendirici, planlayıcı, güvenlik/onay kuralları, araştırma ve prompt yazma akışı, iş sonu kontrolü, döngü algılama, iz günlüğü, HUD'ın ve web panelinin sanal ekranda açılması.
+Denendi (otomatik testler, 989): yönlendirici, planlayıcı, güvenlik/onay kuralları, araştırma ve prompt yazma akışı, iş sonu kontrolü, döngü algılama, iz günlüğü, HUD'ın ve web panelinin sanal ekranda açılması.
 **Denenmedi:** gerçek Windows, gerçek mikrofon/ses modeli, gerçek Edge/Chrome penceresi, gerçek API anahtarlarıyla model yanıtları, canlı siteler, HUD şeffaflığı.
 Basit işlerde tur sınırı 8, uzun/çok adımlı işlerde 12'dir; aynı (kaydırma/ses dışı) adım üst üste 3 kez denenirse ajan durur.
 
@@ -22,7 +22,8 @@ Basit işlerde tur sınırı 8, uzun/çok adımlı işlerde 12'dir; aynı (kayd�
 - Cümlenin tamamını hızlı kurallar açıklayamıyorsa bütün cümle modele gider. Aynen yazdırmak için: "yaz …" ya da "aynen yaz …".
 - "Ekranıma bak / ekranı izle" deyince ekrandaki düğme ve kutu adları ilk istekle birlikte gider (yalnızca eğitimde veri kullanmayan sağlayıcıya).
 - Nefes arasında bölünen cümle birleştirilir; F9 basılıyken cümle bitmiş sayılmaz. "Dur" beklemez.
-- "Yaz ve ara": yalnızca az önce yazılan ve adı arama olan kutuda Enter onaysızdır; diğer her yerde Enter onay ister.
+- "Yaz ve ara": Enter yalnızca bilinen bir tarayıcıda, az önce yazılan ve adı birebir "Ara/Arama/Search…" olan kutuda onaysızdır; diğer her yerde (Başlat menüsü, sohbet, form) onay ister.
+- Kalan risk: uyandırma sözüyle konuşurken yanındaki kişinin yaklaşık 1 saniye içindeki zararsız sözü komuta eklenebilir. Kalabalıkta F9 kullan.
 - **Ölçüm:** `Anlama-Testi.bat` ya da `python -m kus_bakisi --anlama-testi`. Hiçbir şeye tıklamaz, ekranı okumaz; sabit cümleleri kendi anahtarınla modele sorar ve puan verir. Gerçek modelle puan henüz ölçülmedi.
 
 ## Akıllı katmanlar (hepsi birim testli; gerçek Windows'ta denenmedi)
