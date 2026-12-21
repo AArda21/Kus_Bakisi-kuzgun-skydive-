@@ -591,3 +591,11 @@ async def test_ascii_read_request_cannot_become_a_write(phrase):
     p, _, d = mk(FakePlanner([[Command("read")], [Command("type", "metin")]]))
     result = await p.handle_text(phrase, yes)
     assert result.status == "denied" and d.ran == [Command("read")]
+
+
+def test_vision_default_follows_keys():
+    from kus_bakisi.config import load_settings
+    assert load_settings({"GROQ_API_KEY": "x"}).vision_enabled is True
+    assert load_settings({"GROQ_API_KEY": "x", "KUS_VISION": "0"}).vision_enabled is False
+    assert load_settings({"GEMINI_API_KEY": "x"}).vision_enabled is False      # Gemini ekran görüntüsü almaz
+    assert load_settings({}).vision_enabled is False

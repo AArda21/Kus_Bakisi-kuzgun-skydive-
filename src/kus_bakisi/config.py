@@ -42,7 +42,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         chrome_port=int(get("KUS_CHROME_PORT") or 9222),
         stt_model=get("STT_MODEL") or "seda-v0.2",
         stt_model_dir=get("STT_MODEL_DIR"),
-        vision_enabled=get("KUS_VISION") == "1",
+        # Ekran görme: Groq/NVIDIA anahtarı varsa otomatik açık (yalnızca eğitimde kullanmayan sağlayıcılara gider); KUS_VISION=0 kapatır.
+        vision_enabled=get("KUS_VISION") == "1" or (get("KUS_VISION") != "0" and bool(get("GROQ_API_KEY") or get("NVIDIA_API_KEY"))),
         spotify_client_id=get("SPOTIFY_CLIENT_ID"),
         spotify_port=int(get("SPOTIFY_PORT") or 8888),
     )
