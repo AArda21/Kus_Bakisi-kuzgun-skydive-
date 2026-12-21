@@ -1,6 +1,6 @@
 # PC sürümü: yeni özellikler (Android ile eşitlendi)
 
-- **Araştırma modu:** "X hakkında araştır" → Vikipedi + DuckDuckGo, sayfaları okur, eğitimde veri KULLANMAYAN modelle (Groq/Cerebras/NVIDIA) özetler, notları aktif projeye yazar (kaynak linkleriyle).
+- **Araştırma modu:** "X hakkında araştır" → Vikipedi + DuckDuckGo, sayfaları okur, eğitimde veri KULLANMAYAN modelle (Groq/Cerebras) özetler, notları aktif projeye yazar (kaynak linkleriyle).
 - **Uzun cümle planı:** "bir proje başlat adı X olacak, internette Y hakkında araştır, sonuçları kaydet, Claude için prompt yaz" → proje adı, konu, amaç, prompt isteği çıkarılır ve sırayla yapılır.
 - **Prompt yaz:** proje notlarından hazır prompt üretir; panoya kopyalar (onay ister) ve claude.ai/new sayfasını açar. Yapıştırmayı sen yaparsın.
 - **Kontrol:** çok adımlı işlerde planlayıcı "bitti" dediğinde ekran durumuna bakıp eksik var mı kontrol eder; eksikse yeniden planlar.

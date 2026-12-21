@@ -44,7 +44,7 @@ def run_checks(settings: Settings, has: Callable[[str], bool] = _has, port_open:
     rows.append(("Tarayıcı bulundu", bool((browser or find_browser)()), "Edge/Chrome var" if (browser or find_browser)() else "Edge/Chrome bulunamadı"))
     rows.append((f"Chrome köprüsü (port {settings.chrome_port})", port_open(settings.chrome_port),
                  "hazır" if port_open(settings.chrome_port) else "kapalı: Chrome --remote-debugging-port ile açılınca kullanılır (zorunlu değil)"))
-    rows.append(("Ekran görüntüsü modu", True, "açık" if settings.vision_enabled else "kapalı (güvenli varsayılan)"))
+    rows.append(("Ekran görüntüsü modu", True, "açık (görüntü yalnızca Groq'a gider)" if settings.vision_enabled and settings.groq_key else "kapalı: GROQ_API_KEY ekle ve .env içindeki KUS_VISION=0 satırını sil"))
     return rows
 
 

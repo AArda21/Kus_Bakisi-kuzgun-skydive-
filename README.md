@@ -108,7 +108,7 @@ Tırnaksız “yaz …” ifadesinden sonra cümlenin geri kalanı dikte kabul e
 
 ## Sınırlar ve gizlilik
 
-- Ekran görme: `.env`'de `GROQ_API_KEY` veya `NVIDIA_API_KEY` varsa varsayılan AÇIK (ekran görüntüsü yalnızca bu sağlayıcılara gider, Gemini'ye asla). Kapatmak için `KUS_VISION=0`. Uyumlu bir görsel sağlayıcı gerekir. `GROQ_VISION_MODEL` veya `NVIDIA_VISION_MODEL` ile hesapta kullanılabilen model seçilebilir. Mevcut model adları, ücretsiz kotalar ve hizmetlerin güncel veri politikaları doğrulanmadı.
+- Ekran görme: `.env`'de `GROQ_API_KEY` varsa varsayılan AÇIK (ekran görüntüsü yalnızca Groq'a gider; NVIDIA ve Gemini'ye asla). Kapatmak için `KUS_VISION=0`. Uyumlu bir görsel sağlayıcı gerekir. `GROQ_VISION_MODEL` ile hesapta kullanılabilen model seçilebilir. Mevcut model adları, ücretsiz kotalar ve hizmetlerin güncel veri politikaları doğrulanmadı.
 - Görsel mod açıkken tüm monitörler görüntüye girebilir. Özel belgeleri kapatın. Kod, eğitimde kullanım işareti açık olan sağlayıcılardan görüntüyü ve sayfa içeriğini saklar. Normal kullanıcı isteği bir dış sağlayıcıya gidebilir. Parola, kart veya kimlik bilgisi söylemeyin.
 - Planlayıcı en fazla sekiz tur, görsel döngü en fazla sekiz gözlem kullanır. Bir istekte en fazla 20 yürütme adımı vardır. Görsel hata için en fazla iki yeniden deneme yapılır. Sonucu belirsiz onaylı işlem otomatik yinelenmez.
 - Sesli onayda 15 saniye sessizlik ret sayılır. Onaydan sonra hedef yeniden kontrol edilir. Güvenlik reddi kalan adımları durdurur. “Dur” daha önce gönderilmiş bir işlem için geri alma yapamaz.

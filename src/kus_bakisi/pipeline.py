@@ -316,7 +316,7 @@ class Pipeline:
         if "araştır" not in n and "arastir" not in n:
             return None
         if not r.ready():
-            notes.append("Araştırma için eğitimde veri kullanmayan bir model (Groq/Cerebras/NVIDIA anahtarı) gerekli.")
+            notes.append("Araştırma için eğitimde veri kullanmayan bir model (Groq anahtarı) gerekli.")
             return "failed"
         plan = await r.plan(text) if len(n.split()) > 6 else None
         if plan is None:

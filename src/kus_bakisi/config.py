@@ -42,8 +42,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         chrome_port=int(get("KUS_CHROME_PORT") or 9222),
         stt_model=get("STT_MODEL") or "seda-v0.2",
         stt_model_dir=get("STT_MODEL_DIR"),
-        # Ekran görme: Groq/NVIDIA anahtarı varsa otomatik açık (yalnızca eğitimde kullanmayan sağlayıcılara gider); KUS_VISION=0 kapatır.
-        vision_enabled=get("KUS_VISION") == "1" or (get("KUS_VISION") != "0" and bool(get("GROQ_API_KEY") or get("NVIDIA_API_KEY"))),
+        # Ekran görme: Groq anahtarı varsa otomatik açık (görüntü yalnızca Groq'a gider); KUS_VISION=0 kapatır.
+        vision_enabled=get("KUS_VISION") == "1" or (get("KUS_VISION") != "0" and bool(get("GROQ_API_KEY"))),
         spotify_client_id=get("SPOTIFY_CLIENT_ID"),
         spotify_port=int(get("SPOTIFY_PORT") or 8888),
     )
@@ -56,12 +56,12 @@ def load_dotenv(path, env: dict | None = None) -> None:
     p = Path(path)
     if not p.exists():
         return None
-    for line in p.read_text(encoding="utf-8").splitlines():
+    for line in p.read_text(encoding="utf-8-sig").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         k, _, v = line.partition("=")
-        k, v = k.strip(), v.strip()
+        k, v = k.strip(), v.strip().strip("\"'")
         if k and k not in target and v:
             target[k] = v
     return None
