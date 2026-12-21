@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Literal
 
 from .context import CLOSE, REOPEN, REPEAT, ContextMemory, resolve as resolve_context
+from .understanding import misread
 from .recovery import BLOCKING, MESSAGES as RECOVERY_MESSAGES, classify, recovery_for, security_dialog_open
 from .verify import expectation, met
 from .summary import GENERIC as GENERIC_MESSAGES, summarize
@@ -269,7 +270,7 @@ class Pipeline:
                         break
                 return source, outcome
         cmds = self.router(text)
-        if cmds and not self._read_only and rs.suspicious(cmds) and self.planner is not None:
+        if cmds and not self._read_only and (rs.suspicious(cmds) or misread(text, cmds)) and self.planner is not None:
             cmds = None   # karışık cümleyi arama/ad sanmış olabilir: planlayıcı anlasın
         if cmds is None and not self._read_only and self.profiles is not None:
             native = getattr(self.dispatcher, "native", None)
