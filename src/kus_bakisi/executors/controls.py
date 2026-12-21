@@ -41,6 +41,22 @@ _SEARCH_WORDS = {"ara", "arama", "arayın", "search"}
 UNNAMED_BOX = "adsız kutu"
 
 
+def split_nth(name: str) -> tuple[str, int]:
+    """"kaydet (Button) #2" -> ("kaydet (Button)", 2): aynı ad ve türde olanlardan ikincisi. 0: belirtilmemiş."""
+    m = re.fullmatch(r"(.+?)\s+#([1-9])", name.strip())
+    return (m.group(1), int(m.group(2))) if m else (name, 0)
+
+
+def choices(observation: str) -> list[str]:
+    """Belirsizlik gözlemindeki seçenekleri tek öğeyi gösteren click_name adlarına çevirir."""
+    out, seen = [], {}
+    for name, kind in re.findall(r"\d\) (.+?) \(([^()]*)\)(?=; |$|\.)", observation):
+        key = f"{name} ({kind})" if kind.lower() in _HINTS else name
+        seen[key] = seen.get(key, 0) + 1
+        out.append((key, seen[key]))
+    return [f"{k} #{i}" if seen[k] > 1 else k for k, i in out]
+
+
 def split_hint(name: str) -> tuple[str, str]:
     """"ara (Edit)" -> ("ara", "edit"): aynı adlı kutu ile düğmeyi ayırmak için tür ipucu."""
     m = re.fullmatch(r"(.+?)\s*\(([^()]+)\)", name.strip())
@@ -78,6 +94,7 @@ def score(want: str, c: Candidate) -> int:
 
 def pick(want: str, cands: list[Candidate]) -> Pick:
     """`want` ve aday adları önceden küçük harfe çevrilmiş (Türkçe kurallı) olmalı."""
+    want, nth = split_nth(want)
     scored = sorted(((score(want, c), c) for c in cands), key=lambda t: -t[0])
     scored = [(s, c) for s, c in scored if s >= MIN_SCORE]
     if not scored:
@@ -86,6 +103,11 @@ def pick(want: str, cands: list[Candidate]) -> Pick:
     near = tuple(c for s, c in scored if top - s < AMBIGUITY_GAP)
     # aynı noktadaki yinelenen UIA kayıtları belirsizlik sayılmaz
     distinct = {(c.x // 4, c.y // 4) for c in near}
+    if nth:
+        order = list(dict.fromkeys((c.x // 4, c.y // 4) for c in near))
+        if nth > len(order):
+            return Pick("none")
+        return Pick("one", next(c for c in near if (c.x // 4, c.y // 4) == order[nth - 1]))
     if len(distinct) > 1:
         return Pick("ambiguous", None, near[:5])
     return Pick("one", near[0])

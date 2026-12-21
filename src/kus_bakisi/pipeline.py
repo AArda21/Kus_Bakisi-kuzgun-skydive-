@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Literal
 
+from .executors.controls import choices
 from .context import CLOSE, REOPEN, REPEAT, ContextMemory, resolve as resolve_context
 from .understanding import misread
 from .recovery import BLOCKING, MESSAGES as RECOVERY_MESSAGES, classify, recovery_for, security_dialog_open
@@ -27,6 +28,10 @@ NO_MODEL_MSG = "Model şu an yok, yalnızca basit komutlar çalışır"
 MAX_ROUNDS = 8
 MAX_ROUNDS_COMPLEX = 12
 _LOOK_FIRST = re.compile(r"\bekran(?:ım|ı|a|da|dan|ımı|ıma|ımda|ımdan|daki|ımdaki)\b")
+CHOICE_SECONDS = 30.0
+_CHOICE_WORDS = {w: i for i, ws in enumerate((("bir", "birinci", "birincisi", "ilki", "1"), ("iki", "ikinci", "ikincisi", "2"),
+                                              ("üç", "üçüncü", "üçüncüsü", "3"), ("dört", "dördüncü", "dördüncüsü", "4"),
+                                              ("beş", "beşinci", "beşincisi", "5"))) for w in ws}
 REPEAT_PHRASES = CLOSE | REOPEN | REPEAT
 MAX_RECOVERIES = 3     # bir istekte toplam yerel kurtarma sınırı (adım sınırını yemesin)
 _CONNECTORS = {"sonra", "ardından", "ardindan", "ve", "sonrasında", "ayrıca", "ondan", "bitince"}
@@ -118,6 +123,7 @@ class Pipeline:
         self.trace = trace
         self.profiles = profiles
         self.ctx = ContextMemory()
+        self._choice: tuple[str, list[str], float] | None = None
         self.timers: dict[int, asyncio.Task] = {}
         self._timer_seq = 0
         self._in_workflow = False
@@ -254,6 +260,11 @@ class Pipeline:
             wf = parse_workflow_command(text)
             if wf is not None:
                 return await self._workflow(wf, text, confirm, steps, notes, force_read_only)
+        picked = None if force_read_only else self.choice_index(text)
+        if picked is not None:
+            self._read_only = False
+            return "planner", await self._choose(picked, confirm, steps, notes)
+        self._choice = None
         self._read_only = force_read_only or is_read_only(text)
         if not self._read_only and self.researcher is not None and self.projects is not None:
             handled = await self._research_flow(text, confirm, steps, notes)
@@ -666,14 +677,31 @@ class Pipeline:
                 await self._sleep(gap)
         return False
 
-    async def _plan(self, text: str, confirm: Confirm, steps, notes) -> str:
-        history: list[tuple[Command, str]] = []
+    def choice_index(self, text: str) -> int | None:
+        """Bekleyen "Hangisi?" sorusuna cevap mı? 0 tabanlı sıra; değilse None."""
+        if self._choice is None or asyncio.get_running_loop().time() > self._choice[2]:
+            return None
+        i = _CHOICE_WORDS.get(normalize(text))
+        return i if i is not None and i < len(self._choice[1]) else None
+
+    async def _choose(self, index: int, confirm: Confirm, steps, notes) -> str:
+        task, opts, _ = self._choice
+        self._choice = None
+        cmd = Command("click_name", opts[index])
+        outcome = await self._step(cmd, confirm, steps, notes)      # risk denetimi ve onay aynen geçerli
+        if outcome != "ok":
+            return "failed" if outcome == "ambiguous" else outcome
+        self._task, self._read_only = task, False
+        return await self._plan(task, confirm, steps, notes, done=[(cmd, "")])
+
+    async def _plan(self, text: str, confirm: Confirm, steps, notes, done=None) -> str:
+        history: list[tuple[Command, str]] = list(done or [])
         failure: str | None = None
         replans, max_replans = 0, (3 if rounds_for(text) > MAX_ROUNDS else 1)     # uzun işte birden çok adım aksayabilir
         verified = False
         ambiguous = 0
         bad_lines = 0
-        if not self._read_only and _LOOK_FIRST.search(tr_lower(text)):
+        if not self._read_only and not history and _LOOK_FIRST.search(tr_lower(text)):
             # "ekranıma bak…": öğe listesi ilk istekle birlikte gitsin (bir model çağrısı kazanılır)
             first = Command("list_controls")
             if await self._step(first, confirm, steps, notes) == "ok":
@@ -706,6 +734,11 @@ class Pipeline:
                     if outcome == "ambiguous":
                         ambiguous += 1
                         if ambiguous >= 2:
+                            opts = choices(steps[-1][1].observation)
+                            if len(opts) > 1:
+                                notes.pop()
+                                self._choice = (text, opts, asyncio.get_running_loop().time() + CHOICE_SECONDS)
+                                notes.append("Hangisi? " + "  ".join(f"{i}) {o}" for i, o in enumerate(opts, 1)) + '  "Birinci" ya da "ikinci" de.')
                             return "failed"            # not: adaylar HUD'da
                         notes.pop()
                         history.append((cmd, steps[-1][1].observation + ". Hiçbirine tıklanmadı; türünü ekleyerek seç, örn. click_name Ara (Edit)"))

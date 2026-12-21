@@ -125,7 +125,7 @@ async def test_ambiguous_name_goes_back_to_planner_without_clicking(tmp_path):
 async def test_twice_ambiguous_asks_user(tmp_path):
     _, disp, p = run(tmp_path, ["click_name Ara"] * 3, Ambiguous())
     r = await p.handle_text("şuradaki arama yerine kedi yaz da ara", yes)
-    assert r.status == "failed" and "birden fazla" in r.message and disp.ran == []
+    assert r.status == "failed" and "Hangisi" in r.message and disp.ran == []
 
 
 class Screen(FakeDispatcher):
@@ -153,3 +153,33 @@ def test_search_box_versus_button():
     assert pick("arama kutusu", [box, btn]).chosen == box
     assert pick("arama kutusu", [Candidate("ara", "Edit", password=True), btn]).kind == "none"
     assert pick("adsız kutu", [Candidate("", "Edit", 5, 5), btn]).chosen.ctype == "Edit"
+
+
+async def test_user_picks_between_same_named_buttons_and_job_continues(tmp_path):
+    ch, disp, p = run(tmp_path, ["click_name Ara", "click_name Ara", "type_native kedi\ndone", "TAMAM"], Ambiguous())
+    r = await p.handle_text("şuradaki arama yerine kedi yaz da ara", yes)
+    assert r.message.startswith("Hangisi? 1) ara (Edit)  2) ara (Button)") and disp.ran == []
+    r = await p.handle_text("birinci", yes)
+    assert r.status == "ok" and disp.ran == [C("click_name", "ara (Edit)"), C("type_native", "kedi")]
+    r = await p.handle_text("birinci", yes)                       # soru kapandı
+    assert len(disp.ran) == 2
+
+
+async def test_choice_is_dropped_by_new_request_and_timeout(tmp_path):
+    _, disp, p = run(tmp_path, ["click_name Ara"] * 2, Ambiguous())
+    await p.handle_text("şuradaki arama yerine kedi yaz da ara", yes)
+    task, opts, _ = p._choice
+    p._choice = (task, opts, 0.0)
+    assert p.choice_index("bir") is None
+    p._choice = (task, opts, 1e12)
+    assert p.choice_index("beş") is None and p.choice_index("iki") == 1
+    await p.handle_text("sayfayı aşağı kaydır", yes)
+    assert p.choice_index("bir") is None
+
+
+def test_same_name_and_type_are_numbered():
+    from kus_bakisi.executors.controls import choices, options_text
+    a, b = Candidate("kaydet", "Button", 10, 10), Candidate("kaydet", "Button", 10, 200)
+    names = choices("Belirsiz eşleşmeler: " + options_text((a, b)))
+    assert names == ["kaydet (Button) #1", "kaydet (Button) #2"]
+    assert [pick(n.lower(), [a, b]).chosen for n in names] == [a, b] and pick("kaydet (button) #3", [a, b]).kind == "none"

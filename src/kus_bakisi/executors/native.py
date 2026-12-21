@@ -571,14 +571,14 @@ class WindowsBackend:
     def resolve(self, name):
         """Ön plandaki penceredeki adayları puanlar (bkz. controls.pick)."""
         from .. import textnorm
-        from .controls import Candidate, pick, score
+        from .controls import Candidate, pick, score, split_nth
         want = textnorm.tr_lower(name).strip()
         cands = []
         for c in self._foreground().descendants():
             try:
                 label = textnorm.tr_lower(c.window_text() or "")
                 ctype = str(c.element_info.control_type or "")
-                if not score(want, Candidate(label, ctype)):
+                if not score(split_nth(want)[0], Candidate(label, ctype)):
                     continue
                 r = c.rectangle()
                 if r.width() <= 0 or r.height() <= 0 or not c.is_visible():

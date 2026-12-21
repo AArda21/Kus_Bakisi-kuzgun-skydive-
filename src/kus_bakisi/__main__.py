@@ -104,7 +104,7 @@ def main() -> None:
                                     or strip.set("error", str(f.exception())))
 
             await listen(settings, on_text, on_partial=partial_handler(app, voice, strip),
-                         bypass=lambda t: is_stop_word(t) or voice.pending)
+                         bypass=lambda t: is_stop_word(t) or voice.pending or app.pipeline.choice_index(t) is not None)
         except Exception as e:  # noqa: BLE001 - kullanıcıya şeritte göster
             strip.set("error", str(e))
             print("HATA:", e)
