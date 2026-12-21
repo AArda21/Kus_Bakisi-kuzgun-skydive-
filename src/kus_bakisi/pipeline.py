@@ -102,7 +102,7 @@ class RunReport:
 
 class Pipeline:
     def __init__(self, router, planner, dispatcher, watcher, on_event: Callable[[str, str], None] | None = None,
-                 vision=None, screenshot_fn=None, sleep=asyncio.sleep, workflows=None, notes=None, projects=None, relay_fn=None, researcher=None, trace=None):
+                 vision=None, screenshot_fn=None, sleep=asyncio.sleep, workflows=None, notes=None, projects=None, relay_fn=None, researcher=None, trace=None, profiles=None):
         self.router, self.planner, self.dispatcher, self.watcher = router, planner, dispatcher, watcher
         self.vision, self.screenshot_fn = vision, screenshot_fn
         self._on_event = on_event
@@ -111,6 +111,7 @@ class Pipeline:
         self._sleep, self.workflows, self.notes = sleep, workflows, notes
         self.projects, self.relay_fn, self.researcher = projects, relay_fn, researcher
         self.trace = trace
+        self.profiles = profiles
         self.timers: dict[int, asyncio.Task] = {}
         self._timer_seq = 0
         self._in_workflow = False
@@ -253,6 +254,10 @@ class Pipeline:
         cmds = self.router(text)
         if cmds and not self._read_only and rs.suspicious(cmds) and self.planner is not None:
             cmds = None   # karışık cümleyi arama/ad sanmış olabilir: planlayıcı anlasın
+        if cmds is None and not self._read_only and self.profiles is not None:
+            native = getattr(self.dispatcher, "native", None)
+            exe = native.foreground_app() if hasattr(native, "foreground_app") else ""
+            cmds = self.profiles.lookup(exe, text) if exe else None
         if self._read_only and not force_read_only:
             # Açıkça dikte edilen metin içindeki "oku" vb. yeni bir istek değildir.
             if cmds and only_dictated_reads(text) and cmds[-1].verb in {"notepad_write", "type_native", "clipboard_set"} and all(

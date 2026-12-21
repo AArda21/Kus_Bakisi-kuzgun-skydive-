@@ -80,6 +80,13 @@ class NativeExecutor:
         self._shortcut = None
         self._pointer = None
 
+    def foreground_app(self) -> str:
+        """Ön plandaki uygulamanın exe adı (küçük harf); bilinmiyorsa ''."""
+        try:
+            return (self.b.window_info()[2] or "").lower()
+        except Exception:  # noqa: BLE001
+            return ""
+
     async def _wait_app(self, action):
         deadline = time.monotonic() + 3
         while True:
