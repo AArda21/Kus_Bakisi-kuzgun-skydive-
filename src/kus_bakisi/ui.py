@@ -43,6 +43,12 @@ def wrap_lines(text: str, width: int) -> list[str]:
     for para in text.split("\n"):
         line = ""
         for word in para.split():
+            while len(word) > width:                 # uzun yol/adres: kartı taşırmasın
+                if line:
+                    out.append(line)
+                    line = ""
+                out.append(word[:width])
+                word = word[width:]
             if line and len(line) + 1 + len(word) > width:
                 out.append(line)
                 line = word

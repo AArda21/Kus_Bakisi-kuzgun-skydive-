@@ -12,7 +12,7 @@ def test_styles_and_helpers():
     assert ui.style_for("working").caption == "ÇALIŞIYORUM" and ui.style_for("???").caption == "HAZIR"
     assert set(ui.STYLES) == {"idle", "listening", "working", "confirm", "error"}
     assert ui.wrap_lines("bir iki üç dört beş altı", 10) == ["bir iki üç", "dört beş", "altı"]
-    assert ui.wrap_lines("uzunbirkelimedir", 5) == ["uzunbirkelimedir"]
+    assert ui.wrap_lines("uzunbirkelimedir", 5) == ["uzunb", "irkel", "imedi", "r"]
     assert ui.typewriter_step(0, 10) == 2 and ui.typewriter_step(9, 10) == 10
     pts = ui.bird_points(ui.BIRD_BODY, 100, 100, 1.0)
     assert len(pts) == 2 * len(ui.BIRD_BODY) and all(isinstance(x, float) for x in pts)
@@ -37,3 +37,9 @@ def test_overlay_renders_under_xvfb(tmp_path):
     if "No module named 'tkinter'" in r.stderr:
         pytest.skip("tkinter yok")
     assert "OK" in r.stdout, r.stderr[-500:]
+
+
+def test_wrap_breaks_very_long_words():
+    from kus_bakisi.ui import wrap_lines
+    lines = wrap_lines("Model dosyalari eksik: " + "C:\\Users\\" + "x" * 90, 30)
+    assert all(len(l) <= 30 for l in lines) and len(lines) >= 4
