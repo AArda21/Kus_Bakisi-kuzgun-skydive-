@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Literal
 
@@ -18,13 +19,14 @@ from .router import is_noise, is_read_only, is_stop_word, only_dictated_reads
 from .safety import Decision, check, secret_reason
 from .workflows import parse_workflow_command
 from . import research as rs
-from .textnorm import normalize
+from .textnorm import normalize, tr_lower
 from .vision import ScreenCapture
 
 Confirm = Callable[[str], Awaitable[bool]]
 NO_MODEL_MSG = "Model şu an yok, yalnızca basit komutlar çalışır"
 MAX_ROUNDS = 8
 MAX_ROUNDS_COMPLEX = 12
+_LOOK_FIRST = re.compile(r"\bekran(?:ım|ı|a|da|dan|ımı|ıma|ımda|ımdan|daki|ımdaki)\b")
 REPEAT_PHRASES = CLOSE | REOPEN | REPEAT
 MAX_RECOVERIES = 3     # bir istekte toplam yerel kurtarma sınırı (adım sınırını yemesin)
 _CONNECTORS = {"sonra", "ardından", "ardindan", "ve", "sonrasında", "ayrıca", "ondan", "bitince"}
@@ -44,7 +46,7 @@ NO_REPLAY = {"type", "type_native", "notepad_write", "uia", "key", "drag", "spot
 _ACTIONS = {"click": "tıklama", "click_name": "düğmeye basma", "click_at": "tıklama",
             "scroll": "sayfayı kaydırma", "wheel": "kaydırma", "key": "tuş gönderme",
             "type_native": "yazma", "type": "yazma", "open": "sayfayı açma",
-            "search": "arama", "spotify": "Spotify işlemi", "look": "ekranı okuma",
+            "search": "arama", "spotify": "Spotify işlemi", "look": "ekranı okuma", "submit_search": "aramayı başlatma",
             "notepad_write": "Not Defteri’ne yazma", "uia": "uygulama kısayolu",
             "click_nth": "sonucu açma", "clipboard_set": "panoya kopyalama",
             "clipboard_paste": "yapıştırma", "drag": "sürükleme", "hold": "tuşu basılı tutma",
@@ -463,6 +465,9 @@ class Pipeline:
         if self._stop.is_set():
             return "stopped"
         if not res.ok:
+            if cmd.verb == "click_name" and res.observation.startswith("Belirsiz eşleşmeler"):
+                notes.append(res.detail if not secret_reason(res.detail) else "Birden fazla eşleşme var, daha belirgin söyle.")
+                return "ambiguous"          # hiçbir şeye tıklanmadı
             if not res.retryable or d.action == "confirm" or cmd.verb in NO_REPLAY:
                 notes.append(explain(cmd, res.detail, uncertain=True))
                 return "uncertain"
@@ -574,7 +579,7 @@ class Pipeline:
     async def _look(self, confirm: Confirm, steps, notes, failures: int = 0) -> str:
         """Yeni gözlem başına tek eylem. Hatalar tur ve adım bütçesini sıfırlamaz."""
         if not getattr(self.vision, "enabled", False) or not self.screenshot_fn:
-            notes.append("Ekran görme kapalı: KUS_VISION=1 ve uygun sağlayıcı gerekir.")
+            notes.append("Ekran görme kapalı: GROQ_API_KEY gerekir ve .env içinde KUS_VISION=0 olmamalı.")
             steps.append((Command("look"), StepResult(False, "ekran görme kapalı")))
             return "failed"
         feedback = ""
@@ -629,7 +634,7 @@ class Pipeline:
                     feedback = f"Son adım: {cmd.verb} tamamlandı. Sonucu kontrol et."
                     failures = 0
                     continue
-                if outcome != "failed":
+                if outcome not in ("failed", "ambiguous"):
                     return outcome
                 notes.pop()
                 feedback = f"Son adım: {cmd.verb} başarısız. Hedefi yeniden değerlendir."
@@ -664,8 +669,19 @@ class Pipeline:
     async def _plan(self, text: str, confirm: Confirm, steps, notes) -> str:
         history: list[tuple[Command, str]] = []
         failure: str | None = None
-        replanned = False
+        replans, max_replans = 0, (3 if rounds_for(text) > MAX_ROUNDS else 1)     # uzun işte birden çok adım aksayabilir
         verified = False
+        ambiguous = 0
+        bad_lines = 0
+        if not self._read_only and _LOOK_FIRST.search(tr_lower(text)):
+            # "ekranıma bak…": öğe listesi ilk istekle birlikte gitsin (bir model çağrısı kazanılır)
+            first = Command("list_controls")
+            if await self._step(first, confirm, steps, notes) == "ok":
+                history.append((first, steps[-1][1].observation))
+            elif self._stop.is_set():
+                return "stopped"
+            elif notes:
+                notes.pop()                 # liste alınamadı: planlayıcı yine de denesin
         expect_fail = 0
         recovered: set[tuple[str, str]] = set()
         expect_msg: str | None = None
@@ -684,6 +700,17 @@ class Pipeline:
                     outcome = await self._step(cmd, confirm, steps, notes)
                     if outcome == "done" and cmd.verb == "done" and not verified and not self._read_only and steps:
                         break   # bitti denildi: aşağıda ekrandan kontrol edilecek
+                    if outcome == "done" and cmd.verb == "look" and not self._read_only:
+                        history.append((cmd, ""))
+                        break   # görsel model kendi kısmını bitirdi: bütün istek için iş sonu kontrolü yapılsın
+                    if outcome == "ambiguous":
+                        ambiguous += 1
+                        if ambiguous >= 2:
+                            return "failed"            # not: adaylar HUD'da
+                        notes.pop()
+                        history.append((cmd, steps[-1][1].observation + ". Hiçbirine tıklanmadı; türünü ekleyerek seç, örn. click_name Ara (Edit)"))
+                        restart = "observe"
+                        break
                     if outcome not in ("ok", "failed"):
                         return outcome
                     if outcome == "failed" and cmd.verb in {"done", "look"}:
@@ -731,6 +758,17 @@ class Pipeline:
                 return "failed"
             finally:
                 await gen.aclose()
+            bad = getattr(self.planner, "bad_line", "")
+            if bad and restart is None:
+                bad_lines += 1
+                if bad_lines >= 2:
+                    notes.append("Model anlaşılmayan bir adım yazdı, iş yarım kaldı.")
+                    return "failed"
+                failure = f"geçersiz komut satırı: {bad!r}. Yalnızca listedeki komutları yaz"
+                continue
+            if getattr(self.planner, "withheld", False) and restart is None:
+                notes.append("Ekranı bu sağlayıcıya göndermiyorum (veriyi eğitimde kullanabilir). Bu iş için Groq anahtarı gerekli.")
+                return "failed"
             if not received or (restart is None and self._read_only):
                 notes.append("Modelden kullanılabilir yanıt alınamadı.")
                 return "failed"
@@ -745,6 +783,9 @@ class Pipeline:
                     if missing:
                         failure = f"Kontrol: iş tamamlanmamış — {missing}"
                         continue
+                if not self._read_only and steps and all(c.verb in {"list_controls", "read", "wait", "selection"} for c, _ in steps):
+                    notes.append("Ekrana baktım ama yapılacak adımı bulamadım. Düğmenin ya da kutunun adını söyler misin?")
+                    return "failed"
                 return "done" if not self._read_only and steps and received and verified else "ok"
             if restart == "observe":
                 failure = None
@@ -752,10 +793,10 @@ class Pipeline:
             if restart == "expect":
                 failure = expect_msg
                 continue
-            if replanned:
+            if replans >= max_replans:
                 failure = restart
                 break
-            replanned = True
+            replans += 1
             failure = restart
         else:
             notes.append(f"Tur sınırına ({limit}) ulaşıldı.")

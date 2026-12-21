@@ -1,4 +1,4 @@
-"""Ekran görüntüsü yedeği (varsayılan kapalı): yalnızca eğitimde kullanmayan sağlayıcılara gider."""
+"""Ekran görüntüsü yedeği (Groq anahtarı varsa açık, KUS_VISION=0 kapatır): yalnızca eğitimde kullanmayan sağlayıcılara gider."""
 from __future__ import annotations
 
 import asyncio

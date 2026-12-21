@@ -49,6 +49,9 @@ def main() -> None:
     if "--kontrol" in sys.argv:
         from .kontrol import kontrol_main
         raise SystemExit(kontrol_main(settings))
+    if "--anlama-testi" in sys.argv:
+        from .anlama_testi import anlama_main
+        raise SystemExit(anlama_main(settings))
     init_dpi()
     voice = VoiceConfirm()
     holder: dict = {}

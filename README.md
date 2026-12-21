@@ -14,9 +14,16 @@ Seçenekler: `KUS_UI=panel` (Edge/Chrome uygulama penceresinde web paneli), `KUS
 - İz günlüğü `%LOCALAPPDATA%\KusBakisi\iz.jsonl`: yalnızca eylem türü ve sonucu; yazılan metin, pano ve arama içeriği kaydedilmez. Kapatmak için `KUS_IZ=0`.
 
 ## Dürüst sınırlar (neler denendi, neler denenmedi)
-Denendi (otomatik testler, 867): yönlendirici, planlayıcı, güvenlik/onay kuralları, araştırma ve prompt yazma akışı, iş sonu kontrolü, döngü algılama, iz günlüğü, HUD'ın ve web panelinin sanal ekranda açılması.
+Denendi (otomatik testler, 956): yönlendirici, planlayıcı, güvenlik/onay kuralları, araştırma ve prompt yazma akışı, iş sonu kontrolü, döngü algılama, iz günlüğü, HUD'ın ve web panelinin sanal ekranda açılması.
 **Denenmedi:** gerçek Windows, gerçek mikrofon/ses modeli, gerçek Edge/Chrome penceresi, gerçek API anahtarlarıyla model yanıtları, canlı siteler, HUD şeffaflığı.
 Basit işlerde tur sınırı 8, uzun/çok adımlı işlerde 12'dir; aynı (kaydırma/ses dışı) adım üst üste 3 kez denenirse ajan durur.
+
+## Uzun cümleler
+- Cümlenin tamamını hızlı kurallar açıklayamıyorsa bütün cümle modele gider. Aynen yazdırmak için: "yaz …" ya da "aynen yaz …".
+- "Ekranıma bak / ekranı izle" deyince ekrandaki düğme ve kutu adları ilk istekle birlikte gider (yalnızca eğitimde veri kullanmayan sağlayıcıya).
+- Nefes arasında bölünen cümle birleştirilir; F9 basılıyken cümle bitmiş sayılmaz. "Dur" beklemez.
+- "Yaz ve ara": yalnızca az önce yazılan ve adı arama olan kutuda Enter onaysızdır; diğer her yerde Enter onay ister.
+- **Ölçüm:** `Anlama-Testi.bat` ya da `python -m kus_bakisi --anlama-testi`. Hiçbir şeye tıklamaz, ekranı okumaz; sabit cümleleri kendi anahtarınla modele sorar ve puan verir. Gerçek modelle puan henüz ölçülmedi.
 
 ## Akıllı katmanlar (hepsi birim testli; gerçek Windows'ta denenmedi)
 - **Bağlam (`context.py`)**: "onu kapat", "tekrar aç", "aynısını yap". Yalnızca RAM, son 5 uygulama/adres; yazılan metin, pano, parola ve token'lı adres saklanmaz; bellek boşsa ne kastedildiğini sorar. Pencere kapatma yine onay ister.
@@ -110,7 +117,7 @@ Tırnaksız “yaz …” ifadesinden sonra cümlenin geri kalanı dikte kabul e
 
 - Ekran görme: `.env`'de `GROQ_API_KEY` varsa varsayılan AÇIK (ekran görüntüsü yalnızca Groq'a gider; NVIDIA ve Gemini'ye asla). Kapatmak için `KUS_VISION=0`. Uyumlu bir görsel sağlayıcı gerekir. `GROQ_VISION_MODEL` ile hesapta kullanılabilen model seçilebilir. Mevcut model adları, ücretsiz kotalar ve hizmetlerin güncel veri politikaları doğrulanmadı.
 - Görsel mod açıkken tüm monitörler görüntüye girebilir. Özel belgeleri kapatın. Kod, eğitimde kullanım işareti açık olan sağlayıcılardan görüntüyü ve sayfa içeriğini saklar. Normal kullanıcı isteği bir dış sağlayıcıya gidebilir. Parola, kart veya kimlik bilgisi söylemeyin.
-- Planlayıcı en fazla sekiz tur, görsel döngü en fazla sekiz gözlem kullanır. Bir istekte en fazla 20 yürütme adımı vardır. Görsel hata için en fazla iki yeniden deneme yapılır. Sonucu belirsiz onaylı işlem otomatik yinelenmez.
+- Planlayıcı basit işte en fazla 8, uzun işte 12 tur; görsel döngü en fazla sekiz gözlem kullanır. Bir istekte en fazla 20 yürütme adımı vardır. Görsel hata için en fazla iki yeniden deneme yapılır. Sonucu belirsiz onaylı işlem otomatik yinelenmez.
 - Sesli onayda 15 saniye sessizlik ret sayılır. Onaydan sonra hedef yeniden kontrol edilir. Güvenlik reddi kalan adımları durdurur. “Dur” daha önce gönderilmiş bir işlem için geri alma yapamaz.
 - Spotify için `SPOTIFY_CLIENT_ID` ve kayıtlı yönlendirme adresi gerekir. Varsayılan adres `http://127.0.0.1:8888/callback`. “Spotify’da tüm playlistlerimden karma playlist oluştur” isteğinde onaydan sonra yalnızca yeni özel liste oluşturulması hedeflenir. İlk kullanımda hesap izni gerekebilir. Gerçek hesapta test edilmedi.
 

@@ -505,3 +505,31 @@ async def test_pointer_drift_after_move_cancels_action(cmd):
     r = await p.handle_text("devam et", refuse)
     assert not b.calls and r.status == "failed"
     assert len(r.steps) == 1 and not r.steps[0][1].retryable
+
+
+async def test_submit_search_only_in_the_search_box_we_just_typed_into():
+    b = FakeBackend()
+    b.focused = ElementInfo("Ara", control_type="Edit", identity=(1,))
+    b.keys = []
+    b.key_down = lambda k: b.keys.append(k)
+    b.key_up = lambda k: None
+    ex = NativeExecutor(b)
+    go = Command("submit_search")
+    assert not (await ex.run(go)).ok and b.keys == []                      # yazmadan olmaz
+    assert (await ex.run(Command("type_native", "kedi"))).ok
+    assert (await ex.run(go)).ok and b.keys == ["enter"]
+    assert not (await ex.run(go)).ok and b.keys == ["enter"]               # ikinci kez basmaz
+    for field in (ElementInfo("Ara", control_type="Edit", identity=(2,)),            # odak başka kutuya geçmiş
+                  ElementInfo("Mesaj yaz veya ara", control_type="Edit", identity=(1,)),
+                  ElementInfo("Adres ve arama çubuğu", control_type="Edit", identity=(1,)),
+                  ElementInfo("Ara", True, "Edit", (1,)), ElementInfo("Ara", control_type="Button", identity=(1,)),
+                  ElementInfo("Ara ve satın al", control_type="Edit", identity=(1,)), None):
+        b.focused = ElementInfo("Ara", control_type="Edit", identity=(1,))
+        await ex.run(Command("type_native", "kedi"))
+        b.focused = field
+        assert not (await ex.run(go)).ok, field
+    assert b.keys == ["enter"]
+
+
+def test_plain_enter_still_needs_confirmation():
+    assert check(Command("key", "enter")).action == "confirm"

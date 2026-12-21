@@ -8,7 +8,7 @@ from datetime import datetime
 from urllib.parse import quote
 
 from .commands import Command
-from .safety import secret_reason
+from .safety import is_risky_name, secret_reason
 from .shortcuts import PHRASES
 from .textnorm import normalize, safety_text, tr_lower
 
@@ -212,14 +212,25 @@ _LEAD = re.compile(r"^(?:(?:lütfen|sonra|ve|ardından|daha sonra|son olarak)\s+
 _STOP = {"dur", "iptal", "bırak", "stop", "vazgeç", "durdur", "yeter", "hepsini"}
 
 
+_DEEDS = {"tıkla", "bas", "aç", "kapat", "git", "gir", "geç", "kaydır", "yaz", "ara", "seç", "oynat", "başlat"}
+_SCROLL_WORDS = {"kaydır", "aşağı", "yukarı", "aşağıya", "yukarıya", "doğru", "sayfayı", "sayfa", "ekranı", "biraz", "az", "daha", "çok",
+                 "birazcık", "iyice", "lütfen", "hemen", "şimdi", "bir", "tane", "bunu", "videoyu", "listeyi", "da", "de"}
+
 _READ_REQUEST = re.compile(
     r"\b(?:ozetle(?:r|yin|sene|yebilir)?|oku(?:r|yun|sana|yabilir)?|bul(?:ur|un|sana|abilir)?|ozetini cikar|cevir(?:ir|in|sene|ebilir)?|acikla(?:r|yin|sana|yabilir)?)\b"
 )
 
 
+# Kullanıcı açıkça bir eylem de istediyse "bul" salt okuma sayılmaz (onay kuralları aynen geçerli).
+_TARGET_DEEDS = {"tıkla", "tıklat", "bas", "aç", "başlat", "oynat", "çal", "seç", "gir", "yaz"}
+
+
 def is_read_only(text: str) -> bool:
     """Bu karar yalnızca ilk kullanıcı cümlesinden verilir."""
-    return bool(_READ_REQUEST.search(safety_text(text)))
+    hits = _READ_REQUEST.findall(safety_text(text))
+    if hits and all(h.startswith("bul") for h in hits) and set(normalize(text).split()) & _TARGET_DEEDS and not is_risky_name(text):
+        return False      # "arama kutusunu bul ve tıkla": bul burada okuma değil, hedefi bulmak
+    return bool(hits)
 
 
 def is_stop_word(text: str) -> bool:
@@ -236,7 +247,7 @@ def _parts(text: str):
         if not raw:
             continue
         # Tırnaksız "yaz ..." ve "panoya kopyala ..." satırın sonuna kadar veridir.
-        if re.match(r"""(?:yaz|panoya kopyala)\s+[^'"“‘]""", raw, re.I):
+        if re.match(r"""(?:(?:aynen |harfi harfine )?yaz|panoya kopyala)\s+[^'"“‘]""", raw, re.I):
             break
         if normalize(raw) in OPEN_VERBS | SEARCH_VERBS:
             continue
@@ -249,7 +260,7 @@ def _parts(text: str):
 
 def _literal(raw: str) -> Command | None:
     for pat, verb in [(r"panoya kopyala\s+(.+)", "clipboard_set"), (r"(.+)\s+panoya kopyala", "clipboard_set"),
-                      (r"yaz\s+(.+)", "type_native"), (r"(.+)\s+yaz[.!]?", "type_native")]:
+                      (r"(?:aynen |harfi harfine )?yaz\s+(.+)", "type_native"), (r"(.+)\s+yaz[.!]?", "type_native")]:
         m = re.fullmatch(pat, raw, re.I | re.S)
         if m:
             body = m.group(1).strip()
@@ -300,6 +311,8 @@ def _spoken(norm: str) -> str:
     norm = re.sub(r"\b(google|youtube|internet) ?(?:a|e|ı|i|u|ü|yı|yi|ya|ye|da|de|ta|te)\b",
                   lambda m: _SITE_NAMES[m[1]], norm)
     words = norm.split()
+    if words and words[-1] in {"tıkla", "bas"}:
+        return " ".join(words)       # "ara butonuna tıkla": "ara" burada düğme adı
     if len(words) >= 2 and words[0] in OPEN_VERBS:
         words.append(words.pop(0))
     if len(words) >= 2 and words[0] in SEARCH_VERBS:
@@ -324,7 +337,7 @@ def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | No
         return None
     # n. sonucu aç
     if (toks[0] in ORDINALS or toks[0].isdigit()) and len(toks) >= 2 and toks[1].startswith(("sonuç", "sonuc", "video")) and (
-            len(toks) == 2 or toks[-1] in OPEN_VERBS | {"tıkla"}):
+            len(toks) == 2 or (len(toks) == 3 and toks[-1] in OPEN_VERBS | {"tıkla"})):
         return Command("click_nth", str(ORDINALS.get(toks[0], toks[0]))), last_site
     if any(t.startswith("playlist") for t in toks):
         if toks[-1] in {"birleştir", "oluştur", "yap", "hazırla"}:
@@ -343,6 +356,9 @@ def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | No
     if norm in {"sağ tıkla", "sağ tık"}:
         return Command("right_click_at", "here"), last_site
     if len(toks) >= 3 and toks[-1] in {"tıkla", "bas"} and toks[-2].startswith(("düğme", "buton")):
+        if len(toks) > 6 or any(t.startswith("ekran") or t == "görünen" for t in toks[:-2]) or (
+                len(toks) > 4 and set(toks[:-2]) & (_DEEDS | {"bak"})):
+            return None          # "resme tıkla açılan menüden ayarlar butonuna bas": iki iş
         return Command("click_name", " ".join(toks[:-2])), last_site
     if len(toks) >= 3 and toks[-1] in {"geç", "geçsene"} and toks[-2].startswith("pencere"):
         return Command("focus_window", " ".join(toks[:-2])), last_site
@@ -387,6 +403,8 @@ def _clause(norm: str, last_site: str | None) -> tuple[Command, str | None] | No
     if m:
         return Command("media", f"speed {m.group(1)}" + (f".{m.group(2)}" if m.group(2) else "")), last_site
     if "kaydır" in toks:
+        if not set(toks) <= _SCROLL_WORDS:
+            return None          # cümlede kaydırmadan başka iş var: model anlasın
         return Command("scroll", "up" if "yukarı" in toks else "down"), last_site
     if toks[-1] in OPEN_VERBS and len(toks) >= 2:
         rest = " ".join(toks[:-1])
@@ -459,7 +477,7 @@ def route(text: str) -> list[Command] | None:
     if low in _SEARCH_FIXED or any(low.endswith(t) and len(low) <= 60 for t in _SEARCH_TAILS):
         return [Command("search", low)]
     dm = _DIRECTIONS.match(low)
-    if dm and len(dm.group(1)) <= 80:
+    if dm and len(dm.group(1)) <= 80 and not set(dm.group(1).split()) & (_DEEDS | {"sonra", "önce"}):
         return [Command("open", f"https://www.google.com/maps/dir/?api=1&destination={quote(dm.group(1))}")]
     cm = _CLOCK.match(text.strip())
     if cm and int(cm.group(1)) < 24 and int(cm.group(2)) < 60:

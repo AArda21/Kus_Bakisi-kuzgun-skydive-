@@ -130,6 +130,7 @@ MAX_RATE_WAIT = 20.0        # ücretsiz dakika sınırı dolunca en çok bu kada
 class ProviderChain:
     def __init__(self, providers: list[Provider], sleep=asyncio.sleep):
         self.providers, self._sleep = providers, sleep
+        self.used: Provider | None = None
 
     async def stream(self, system: str, user: str, safe_user: str | None = None,
                      image_png: bytes | None = None) -> AsyncIterator[str]:
@@ -154,6 +155,7 @@ class ProviderChain:
                 extra = {} if image_png is None else {"image_png": image_png}
                 async for chunk in p.stream(system, u, **extra):
                     started = True
+                    self.used = p
                     yield chunk
             except ProviderError as e:
                 if started:

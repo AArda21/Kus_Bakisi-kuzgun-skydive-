@@ -1,12 +1,45 @@
 # REVIEW (kontrolcü yazar; en yeni hüküm en üstte)
 
+## 2026-12-22 (2. gece, 1) — Hüküm: eddd4ee KABUL, 12d8a59 DÜZELT. Önceki DUR GEÇERSİZ.
+
+Kanıt: pytest **893 passed** (12d8a59). Ayrıca 30 uzun komut + 14 dikte cümlesi gerçek `route()+misread()+suspicious()` içinden, 20'ye yakın senaryo gerçek Pipeline+Planner ile (model ve yürütücü SAHTE) çalıştırıldı. Etiketleri ben verdim, küme bilerek zor: oranlar kullanım oranı değildir. **Gerçek modelle ölçülmedi.**
+
+### Kontrolcünün kendi hataları (düzeltme)
+- "gece 9" DUR hükmü erkendi: test_anlama yaklaşık 45 kısa cümleyle "anlama"yı kabul etmişti; uzun cümle hiç denenmemişti.
+- "gece 4"te B işini, adaylar planlayıcıya gözlem olarak döner diye kabul ettim. Doğru değil: `click_name` belirsizse iş hemen biter, planlayıcı ikinci kez çağrılmaz (A5; doğrulandı, model çağrısı 1).
+- "Ekran yalnızca eğitimde kullanmayana gider" onaylarım NVIDIA'nın yanlış trains=False işaretine dayanıyordu. O sürümlerde NVIDIA anahtarı olan kullanıcının ekran/sayfa içeriği NVIDIA'ya gidebilirdi. Şimdi düzeldi.
+- README'de "abartı yok" dedim; "en fazla sekiz tur" satırı o gün de yanlıştı ve hâlâ duruyor.
+
+### eddd4ee (modeller, gizlilik, 429): KABUL
+- Sızıntı: gözlem/sekme/pencere/hata metnine işaret koyup yalnızca eğiten sağlayıcıyla plan, yeniden plan, verify, seçili metin ve görsel yolunu çalıştırdım: 5 senaryoda işaret modele GİTMEDİ, görüntü hiç gitmedi. Koddan: vision, research ve bridge zinciri `trains_on_data is False` ile süzüyor. Açık yol bulmadım.
+- Kalan sınır: bu sağlayıcılar kullanıcının cümlesini görür. misread yüzünden eskiden yerelde kalan bazı DİKTE metinleri artık onlara da gidiyor (aşağıda). Parola/kart içeren cümle modele gitmeden reddediliyor (denendi).
+- 429 beklerken "Dur" anında kesiyor (denendi). safety.py ve confirm.py değişmedi.
+- Doğrulanmayan: model adlarının hesapta açık olduğu, qwen3.8-27b'nin görüntü kabul ettiği, Cerebras'ın veri koşulu.
+
+### 12d8a59 (misread): DÜZELT
+1. **Kullanıcının cümlesi hâlâ bozuk.** "ekranımı izle oradan arama kutusuna tıkla kedi videoları yaz" ("ve" YOK) kural yolunda kalıyor, cümlenin tamamı ekrana yazılıyor. `swallowed` yalnızca bağlaç/virgül varsa bölüyor; konuşma tanımada ikisi de garanti değil. DONE.md'deki "gerçek hata" yalnızca "ve"li biçimde kapandı.
+2. **Kaçanlar:** 30 uzun komutun 18'i modele gitti, 8'i kuralda kaldı (7'si yanlış; "youtube'a git kedi videoları ara" doğru), 4'ü salt okumaya kilitlendi. Yani 11/30 daha model denenmeden kayıp. Eylem listesi "tıklayıp/yazıp" biçimlerini tanımıyor.
+3. **Yanlış alarm:** 14 diktenin 4'ü misread yüzünden modele gidiyor ("yaz yarın görüşürüz, kendine iyi bak"; "yaz bu akşam film izle ve dinlen"; "yaz ali kapıyı aç, ayşe ışığı kapat dedi"; "yaz önce soğanı doğra sonra tencereye ekle").
+4. **Gerileme:** anahtar yoksa ya da model düşmüşse bu dikteler artık HİÇ yazılmıyor ("Model şu an yok"). Eskiden çalışıyordu.
+
+### Eski ama kullanıcının şikâyetini açıklayan hatalar (hepsi çalıştırılarak doğrulandı)
+- **Salt okuma kilidi:** cümlede "bul/oku/çevir" geçerse tıklama yasak. "ekranıma bak oradan ayarlar simgesini bul ve tıkla" → "Salt okuma modunda bu işleme izin verilmedi".
+- **Yanlış "Yaptım":** (a) yalnızca eğiten sağlayıcı varken tek `list_controls` sonrası "ok/Yaptım"; (b) model `2) type_native kedi` yazınca satır sessizce düşüyor, iş yine "Yaptım"; (c) `look` bitince kalan plan atılıyor, verify çağrılmıyor, yine "Yaptım".
+- **Yarım iş:** "aşağı kaydır ve üçüncü videoya tıkla" yalnızca kaydırıyor; "ilk videoyu geç ikinci videoyu aç" BİRİNCİYİ açıyor.
+- **Gereksiz onay:** `key enter` her zaman onay ister, istemdeki örnek ise "yaz ve ara" için Enter öğretiyor. KARAR: Enter onayı KALIR (sohbette mesaj gönderir); istem "Ara" düğmesini (onaysız) öğretsin. "Ödev/Silgi" adlarının riskli sayılması safety.py işidir: gece değiştirilmez, kullanıcıya sorulur.
+
+### Adaylar için karar
+(a) alt hedef: EVET, N6. (b) öğe listesini baştan verme: EVET, N5; yalnızca eğitmeyen sağlayıcıya. (c) --anlama-testi: EVET, N4; gerçek modeli ölçmenin tek yolu. (d) "bir/iki" seçimi: EVET, N8; önce N2 belirsizliği planlayıcıya döndürsün. Önlerine N1-N3 geçti: cümle modele ulaşmıyor ya da yanlış "Yaptım" deniyorsa a-d işe yaramaz. RESEARCH TUR 3 kullanıldı; A1-A3, A5-A7 ve A9'u örneklerle yeniden doğruladım, 80 cümlelik ölçümü ve A4'ü (ses) yeniden çalıştırmadım.
+
+DUR YAZILMADI. Koşul: CHECKLIST "Uzun cümle anlama" testli olacak ve hüküm "gerçek modelle ölçülmedi" sınırını (ya da kullanıcının N4 puanını) açıkça yazacak.
+
 ## 2026-12-21 (gece 9) — Hüküm: KABUL (F2 + G README)
 
 Kanıt: `python3 -m pytest -q` -> **867 passed** (e62f982, benim çalıştırdığım). Kaynak değişikliği yalnızca context.py (+test); safety.py değişmedi.
 - F2: `_repeatable` token'lı/gizli `open` adresini ve ctrl+v, shift+insert, ctrl+shift+v, win+v tuşlarını tekrar listesine almıyor; `test_last_turn_skips_token_urls_and_paste_keys` hem reddi hem zararsız `open https://x.com/` kabulünü kanıtlıyor. DONE'daki önceki yanlış iddia düzelmiş.
 - G README iddiaları koda/teste karşı: bağlam (RAM, son 5, token'lı adres yok, kapatma onaylı) = context.py + testler; özet (TTS bağlı DEĞİL) = summary.py, sesli okuma kodda yok; doğrulama "uygulama açma ve pencere odaklama; web adresi açmada doğrulama yok" = verify.py yorumu ve `expectation` (open için beklenti bilinçli kaldırılmış); kurtarma (yalnız bekle/kaydır, UAC'de durur) = recovery.py; kontrol seçimi (belirsizde tıklamaz, sesle seçme yok) = controls.py + B2 açık olarak yazılmış; profiller (key/click, dizin yolu) = profiles.py; tur sınırı 8/12 ve 3 kez tekrarda durma = pipeline.py; 867 test sayısı = çalıştırdığım sayı. Abartı bulunamadı; "denenmedi" listesi dürüst (gerçek Windows, mikrofon/ses modeli, Edge/Chrome penceresi, gerçek anahtarla model, canlı siteler, HUD şeffaflığı).
 
-### SKYDIVE SEVİYESİ: DUR
+### SKYDIVE SEVİYESİ: DUR — GEÇERSİZ (22 Aralık'ta geri alındı, en üstteki hükme bak)
 
 Gerekçe: CHECKLIST'te gerçek makine gerektirmeyen tüm maddeler kanıtlı [x] (HUD tasarımı, agent döngüsü, araştırma+prompt, anlama, güvenlik, iş sonu özeti, README). Kalan iki madde bu ortamda kanıtlanamaz ve "KULLANICI SABAH DENER" olarak DUR dışı bırakıldı (gece 8 kararı).
 GERÇEK MAKİNEDE DENENMEYENLER (sabah kullanıcı denemeli; "çalışıyor" DEMİYORUZ):

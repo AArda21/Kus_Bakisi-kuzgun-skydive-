@@ -48,4 +48,4 @@ async def test_users_sentence_is_never_typed_into_the_box():
     disp, planner = FakeDispatcher(), FakePlanner(plan)
     await Pipeline(route, planner, disp, W()).handle_text(TO_MODEL[0], yes)
     assert planner.calls >= 1
-    assert disp.ran[:2] == [Command("click_name", "Ara"), Command("type_native", "kedi videoları")]
+    assert disp.ran[:3] == [Command("list_controls"), Command("click_name", "Ara"), Command("type_native", "kedi videoları")]

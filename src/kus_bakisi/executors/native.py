@@ -67,6 +67,19 @@ def is_manager(name: str) -> bool:
     return any(m in name.casefold() for m in _MANAGERS)
 
 
+_NOT_SEARCH = ("mesaj", "yorum", "message", "comment", "adres", "address", "url", "posta", "mail", "konu", "alıcı", "yanıt", "cevap", "gönder")
+
+
+def search_box(el: ElementInfo | None) -> bool:
+    """Enter'ın yalnızca arama başlattığı kutu mu? Şüphede False (o zaman normal, onaylı Enter kullanılır)."""
+    from ..textnorm import tr_lower
+    from .controls import is_search_name
+    if not editable(el):
+        return False
+    name = tr_lower(el.name)
+    return is_search_name(name) and not is_risky_name(el.name) and not any(w in name for w in _NOT_SEARCH)
+
+
 def editable(el: ElementInfo | None) -> bool:
     return bool(el and not el.is_password and not secret_reason(el.name)
                 and el.control_type.strip().lower() in TEXT_CONTROL_TYPES)
@@ -78,6 +91,7 @@ class NativeExecutor:
         self._approved_clipboard = None
         self._window = None
         self._shortcut = None
+        self._typed = None       # son yazılan kutunun kimliği (submit_search için)
         self._pointer = None
 
     def foreground_app(self) -> str:
@@ -243,9 +257,20 @@ class NativeExecutor:
                 self.b.write(text)
             return StepResult(True)
         if v == "type_native":
-            if not editable(self.b.focused_element()):
+            field = self.b.focused_element()
+            if not editable(field):
                 return StepResult(False, "parola veya doğrulanamayan alan")
             self.b.write(arg)
+            self._typed = field.identity
+            return StepResult(True)
+        if v == "submit_search":
+            typed, self._typed = self._typed, None
+            field = self.b.focused_element()
+            if typed is None or not search_box(field) or field.identity != typed:
+                return StepResult(False, "az önce yazılan arama kutusu doğrulanamadı")
+            checkpoint()
+            self.b.key_down("enter")
+            self.b.key_up("enter")
             return StepResult(True)
         if v == "click_name":
             res = getattr(self.b, "resolve", None)
@@ -546,13 +571,14 @@ class WindowsBackend:
     def resolve(self, name):
         """Ön plandaki penceredeki adayları puanlar (bkz. controls.pick)."""
         from .. import textnorm
-        from .controls import Candidate, pick
+        from .controls import Candidate, pick, score
         want = textnorm.tr_lower(name).strip()
         cands = []
         for c in self._foreground().descendants():
             try:
                 label = textnorm.tr_lower(c.window_text() or "")
-                if not label or want not in label:
+                ctype = str(c.element_info.control_type or "")
+                if not score(want, Candidate(label, ctype)):
                     continue
                 r = c.rectangle()
                 if r.width() <= 0 or r.height() <= 0 or not c.is_visible():
@@ -583,16 +609,21 @@ class WindowsBackend:
         return False
 
     def list_controls(self):
-        out = []
+        from .controls import UNNAMED_BOX
+        boxes, out = [], []
         for c in self._foreground().descendants():
             try:
                 if c.element_info.element.CurrentIsPassword:
                     continue
+                kind = str(c.element_info.control_type or "")
                 label = (c.window_text() or "").strip()
-                if label and c.is_visible():
-                    out.append(f"{c.element_info.control_type} | {label[:60]}")
+                box = kind in {"Edit", "ComboBox"}
+                if not (label or box) or not c.is_visible():
+                    continue
+                (boxes if box else out).append(f"{kind} | {label[:60] or UNNAMED_BOX}")
             except Exception:  # noqa: BLE001
                 continue
-            if len(out) >= 40:
+            if len(boxes) >= 10 or len(out) >= 200:
                 break
-        return out
+        # Yazı kutuları önce: uzun sayfada 40 sınırının dışında kalmasın.
+        return (boxes + out)[:40]

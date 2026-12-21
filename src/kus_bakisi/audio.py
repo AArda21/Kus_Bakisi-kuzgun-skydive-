@@ -162,20 +162,107 @@ async def mic_chunks(block_ms: int = 100) -> AsyncIterator:
             yield await q.get()
 
 
+_OPEN_ENDS = ("ve", "sonra", "ardından", "oradan", "ordan", "ama", "ya", "da", "de", "önce", "şey", "bir de")
+
+
+def join_delay(text: str) -> float:
+    """Cümle bitmiş mi? Kısa komutta hızlı, uzun ya da yarım kalmış cümlede daha sabırlı (saniye; gerçek mikrofonda ölçülmedi)."""
+    w = text.lower().split()
+    if w and w[-1].strip(".,") in _OPEN_ENDS:
+        return 1.8
+    return 0.3 if len(w) <= 3 else 0.9
+
+
+class UtteranceJoiner:
+    """Nefes arasında bölünen cümleyi tek istek yapar. "Dur" ve onay cevapları beklemez."""
+
+    MAX_SECONDS = 25.0
+
+    def __init__(self, on_text: Callable[[str], Awaitable[None]], held: Callable[[], bool] = lambda: False,
+                 delay: Callable[[str], float] = join_delay):
+        self._on_text, self._held, self._delay = on_text, held, delay
+        self._parts: list[str] = []
+        self._task: asyncio.Task | None = None
+        self._started = 0.0
+        self._awake_until = 0.0
+
+    def wake(self, seconds: float = 6.0) -> None:
+        """Yalnızca "kuş bakışı" dendi: sıradaki cümle uyandırma sözsüz kabul edilir (bir kez)."""
+        self._awake_until = asyncio.get_running_loop().time() + seconds
+
+    @property
+    def awake(self) -> bool:
+        return asyncio.get_running_loop().time() < self._awake_until
+
+    @property
+    def open(self) -> bool:
+        return bool(self._parts)
+
+    def _arm(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+        self._task = asyncio.create_task(self._fire())
+
+    def partial(self) -> None:
+        """Kullanıcı konuşmayı sürdürüyor: bekleyen cümleyi gönderme."""
+        if self._parts and asyncio.get_running_loop().time() - self._started < self.MAX_SECONDS:
+            self._arm()
+
+    def add(self, text: str) -> None:
+        self._awake_until = 0.0
+        if not self._parts:
+            self._started = asyncio.get_running_loop().time()
+        self._parts.append(text)
+        self._arm()
+
+    def clear(self) -> None:
+        self._parts.clear()
+        self._awake_until = 0.0
+        if self._task is not None:
+            self._task.cancel()
+            self._task = None
+
+    async def _fire(self) -> None:
+        await asyncio.sleep(self._delay(self._parts[-1]))
+        while self._held() and asyncio.get_running_loop().time() - self._started < self.MAX_SECONDS:
+            await asyncio.sleep(0.05)
+        text = " ".join(self._parts)
+        self._parts.clear()
+        self._task = None
+        await self._on_text(text)
+
+
 async def listen(settings: Settings, on_text: Callable[[str], Awaitable[None]],
                  on_partial: Callable[[str], None] | None = None,
                  bypass: Callable[[str], bool] | None = None) -> None:
     """F9 basılıyken ya da uyandırma sözüyle başlayan her bitmiş cümleyi on_text'e verir."""
     tr = Transcriber(resolve_model_dir(settings))
     ptt = PushToTalk(settings.push_to_talk_key)
+    joiner = UtteranceJoiner(on_text, held=lambda: ptt.held)
     async for text, final in tr.stream(mic_chunks()):
         if not final:
+            joiner.partial()
             if on_partial:
                 on_partial(text)
             continue
-        accepted = accept_text(text, settings.wake_words, ptt.recently_held(), bypass)
-        if accepted:
-            await on_text(accepted)
+        await route_final(text, settings.wake_words, ptt.recently_held(), bypass, joiner, on_text)
+
+
+async def route_final(text: str, wake_words, held: bool, bypass, joiner: UtteranceJoiner, on_text) -> None:
+    if bypass and bypass(text):                 # "dur" / onay cevabı: hemen, yarım cümle de iptal
+        joiner.clear()
+        await on_text(text)
+        return
+    accepted = accept_text(text, wake_words, held, None)
+    if accepted and bypass and bypass(accepted):    # "kuş bakışı dur"
+        joiner.clear()
+        await on_text(accepted)
+    elif accepted:
+        joiner.add(accepted)
+    elif normalize(text) in {normalize(w) for w in wake_words}:
+        joiner.wake()
+    elif (joiner.open or joiner.awake) and text.strip():          # cümlenin nefes sonrası devamı: uyandırma sözü gerekmez
+        joiner.add(text.strip())
 
 
 async def _demo() -> None:

@@ -6,6 +6,7 @@ devre dışı, ekran dışı ve parola alanları dışlanır. İki güçlü aday
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 CLICKABLE = {"button", "menuitem", "listitem", "hyperlink", "checkbox", "radiobutton", "tabitem", "splitbutton"}
@@ -31,7 +32,36 @@ class Pick:
     options: tuple[Candidate, ...] = ()
 
 
+_HINTS = {"edit": "edit", "kutu": "edit", "metin kutusu": "edit", "combobox": "combobox", "button": "button", "düğme": "button",
+          "buton": "button", "hyperlink": "hyperlink", "bağlantı": "hyperlink", "listitem": "listitem", "menuitem": "menuitem",
+          "tabitem": "tabitem", "text": "text", "checkbox": "checkbox"}
+_BOX = {"edit", "combobox"}
+_SEARCH_BOX = {"arama kutusu", "arama kutucuğu", "arama çubuğu", "arama alanı", "arama yeri", "search box", "search"}
+_SEARCH_WORDS = {"ara", "arama", "arayın", "search"}
+UNNAMED_BOX = "adsız kutu"
+
+
+def split_hint(name: str) -> tuple[str, str]:
+    """"ara (Edit)" -> ("ara", "edit"): aynı adlı kutu ile düğmeyi ayırmak için tür ipucu."""
+    m = re.fullmatch(r"(.+?)\s*\(([^()]+)\)", name.strip())
+    kind = _HINTS.get(m.group(2).strip().lower()) if m else None
+    return (m.group(1), kind) if kind else (name.strip(), "")
+
+
+def is_search_name(name: str) -> bool:
+    return bool(set(re.findall(r"\w+", name.lower())) & _SEARCH_WORDS)
+
+
 def score(want: str, c: Candidate) -> int:
+    want, kind = split_hint(want)
+    ctype = c.ctype.strip().lower()
+    if kind and ctype != kind:
+        return 0
+    if ctype in _BOX and c.enabled and not c.offscreen and not c.password:
+        if want in _SEARCH_BOX and is_search_name(c.name):
+            return 110           # "arama kutusu" denince adı "Ara" olan KUTU; düğme değil
+        if want == UNNAMED_BOX and not c.name.strip():
+            return 110
     w, n = want.strip(), c.name.strip()
     if not w or not n or c.password or c.offscreen or not c.enabled:
         return 0

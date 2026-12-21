@@ -264,7 +264,7 @@ async def test_look_observes_again_after_every_action():
     r = await p.handle_text("ekrana bakıp işi yap lütfen", yes)
     assert vision.calls == 3 and r.status == "ok"
     # yalnızca her turun İLK komutu çalışır; her turdan önce güncel öğe listesi alınır
-    assert [c.verb for c in p.dispatcher.ran] == ["list_controls", "click_at", "list_controls", "key", "list_controls"]
+    assert [c.verb for c in p.dispatcher.ran] == ["list_controls"] + ["list_controls", "click_at", "list_controls", "key", "list_controls"]
 
 
 async def test_look_empty_answer_is_failure_not_success():
@@ -306,7 +306,7 @@ async def test_deny_from_model_stops_rest_of_plan():
     planner = FakePlanner([[Command("type_native", "4111 1111 1111 1111"), Command("key", "enter")]])
     p = Pipeline(route, planner, disp, FakeWatcher())
     r = await p.handle_text("ekrana bakıp işi yap lütfen", yes)
-    assert disp.ran == [] and "Atlandı" in r.message
+    assert disp.ran == [Command("list_controls")] and "Atlandı" in r.message      # yalnızca zararsız gözlem
 
 
 async def test_deny_from_vision_stops_look():

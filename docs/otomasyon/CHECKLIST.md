@@ -1,10 +1,25 @@
 # Skydive seviyesi kontrol listesi (kontrolcü günceller, [x] = kabul, yalnızca KANITLI)
-- [x] Ekranda süzülen şık HUD + canlı logo + cevaplar altında yazı (hud.py, varsayılan) — kod + test_hud + Xvfb görseli; NOT: görselde üst kırpılma var (BACKLOG A)
-- [ ] (KULLANICI SABAH DENER; DUR şartı dışı) HUD Windows'ta gerçekten çalışır (şeffaflık, sürükleme, yazma, DUR) — Windows'ta hiç denenmedi
-- [x] Çok adımlı isteği planlayıp yapar, sonunda kontrol eder (agent döngüsü) — plan + verify + döngü algılama + 12 tur, birim testli (807 yeşil); gerçek modelle denenmedi
-- [x] Araştırma modu + proje notları + prompt yaz — research.py + testler; canlı internetle denenmedi
-- [ ] (KULLANICI SABAH DENER; DUR şartı dışı) Ekranı görme (görsel model) ile "şuna tıkla" düzeyinde anlama — gerçek model/ekran gerekir, kanıt yok
-- [x] Karışık/dağınık Türkçe cümleyi anlama — tests/test_anlama.py (~45 durum) geçiyor
-- [x] Güvenlik kapıları bozulmadan — 807 passed, safety.py/confirm.py değişmedi, sır taraması temiz
-- [x] README: kurulum + kullanım + sınırlar dürüstçe — akıllı katmanlar, 867 test, denenenler/denenmeyenler ayrı; iddialar koda karşı kontrol edildi (REVIEW gece 9)
-- [x] İş sonu tek cümle özet (HUD) — summary.py + test_summary, 815 yeşil; sesli okuma bağlı değil
+Son güncelleme: 22 Aralık, 12d8a59, 893 test yeşil. Üç eski [x] yeni kanıtla geri alındı.
+
+## Uzun cümle anlama (DUR şartı; hepsi testli olmalı)
+- [ ] Kullanıcının cümlesi bağlaçsız/virgülsüz de modele gider, cümle ekrana yazılmaz — bugün "ve" yoksa bozuk (N1)
+- [ ] Kural yolu yarım iş yapmaz; dikte yerelde ve anahtarsız çalışır (N1)
+- [ ] Tanınmayan satır, belirsiz düğme ve look sonrası iş kaybolmaz; yapılmayan işe "Yaptım" denmez (N2)
+- [ ] "bul ve tıkla" çalışır, salt okuma isteği kilitli kalır (N3)
+- [ ] --anlama-testi komutu var ve hiçbir gerçek işlem yapmaz (N4)
+- [ ] "Ekranıma bak" deyince öğeler ilk turda verilir; "yaz ve ara" gereksiz onay istemez (N5)
+- [ ] Alt hedef takibi: biten ve kalan parça doğru söylenir (N6)
+- [ ] Duraklayarak söylenen cümle tek istek olur (N7)
+- [ ] Belirsiz düğmede "bir/iki" ile seçim (N8)
+- [ ] (KULLANICI ÖLÇER; DUR'u engellemez ama hükümde yazılır) Gerçek modelle anlama puanı — ÖLÇÜLMEDİ
+
+## Genel
+- [x] Yüzen HUD + canlı logo + altında cevap (hud.py) — test_hud + Xvfb görseli
+- [x] Araştırma modu + proje notları + prompt yaz — testli; canlı internetle denenmedi
+- [x] Güvenlik kapıları — safety.py/confirm.py değişmedi; ekran içeriği eğiten sağlayıcıya gitmiyor (5 senaryo); 429 beklerken "dur" çalışıyor
+- [ ] Çok adımlı işi yapar ve sonunda kontrol eder — GERİ ALINDI: belirsizlikte duruyor, look sonrası plan atılıyor (N2, N6)
+- [ ] İş sonu özeti doğru — GERİ ALINDI: yapılmayan işe "Yaptım" diyebiliyor (N2)
+- [ ] README dürüst ve güncel — GERİ ALINDI: "sekiz tur", NVIDIA ve test sayısı eski (N9)
+- [x] Kısa Türkçe komutlar — test_anlama (~45 durum)
+- [ ] (KULLANICI DENER; DUR şartı dışı) HUD Windows'ta — kullanıcı uygulamayı Windows'ta açtı; şeffaflık/sürükleme/DUR için ayrıntılı geri bildirim yok
+- [ ] (KULLANICI DENER; DUR şartı dışı) Görsel modelle "şuna tıkla" — onarımdan sonra gerçek anahtarla denenmedi

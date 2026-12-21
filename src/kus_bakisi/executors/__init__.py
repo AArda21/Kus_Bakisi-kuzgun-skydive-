@@ -25,7 +25,7 @@ WINDOWS_VERBS = frozenset({"launch", "key", "wait", "volume"})
 NATIVE_VERBS = frozenset({"mouse_move", "click_at", "double_click_at", "right_click_at", "type_native",
                           "uia", "notepad_write", "window_move", "window_resize", "window_close",
                           "clipboard_set", "clipboard_paste", "hold", "click_name", "focus_window",
-                          "list_controls", "drag", "wheel"})
+                          "list_controls", "submit_search", "drag", "wheel"})
 
 
 class Dispatcher:
