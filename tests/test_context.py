@@ -83,3 +83,13 @@ async def test_sixth_entity_drops_oldest_in_pipeline():
     for i in range(6):
         p.ctx.note(Command("open", f"https://s{i}.com/"))
     assert [v for _, v in p.ctx.entities()][0] == "https://s1.com/"
+
+
+def test_last_turn_skips_token_urls_and_paste_keys():
+    m = ContextMemory()
+    m.set_last_turn([Command("open", "https://x.com/?token=abc")])
+    assert m.last_turn == []
+    m.set_last_turn([Command("key", "ctrl+v")])
+    assert m.last_turn == []
+    m.set_last_turn([Command("open", "https://x.com/")])
+    assert m.last_turn == [Command("open", "https://x.com/")]

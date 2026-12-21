@@ -25,6 +25,22 @@ REPEAT = {"aynısını yap", "aynısını tekrar yap", "tekrar et", "bir daha ya
 ASK = "Neyi kastettiğini anlamadım: henüz bahsedebileceğim bir şey yok. Önce bir şey aç ya da adını söyle."
 
 
+def _safe_url(arg: str) -> bool:
+    low = arg.lower()
+    return arg.startswith(("http://", "https://")) and not secret_reason(arg) and not any(t in low for t in _TOKENS)
+
+
+def _repeatable(c: Command) -> bool:
+    if c.verb not in REPEATABLE:
+        return False
+    if c.verb == "open":
+        return _safe_url(c.arg)
+    if c.verb == "key":                              # pano yapıştıran kısayollar içerik taşır
+        k = c.arg.lower().replace(" ", "")
+        return k not in {"ctrl+v", "shift+insert", "ctrl+shift+v", "win+v"}
+    return True
+
+
 class ContextMemory:
     def __init__(self) -> None:
         self._ents: deque[tuple[str, str]] = deque(maxlen=MAX_ENTITIES)
@@ -35,12 +51,11 @@ class ContextMemory:
         if cmd.verb == "launch" and cmd.arg in APP_TITLES:
             self._ents.append(("app", cmd.arg))
         elif cmd.verb == "open" and cmd.arg.startswith(("http://", "https://")):
-            low = cmd.arg.lower()
-            if not secret_reason(cmd.arg) and not any(t in low for t in _TOKENS):
+            if _safe_url(cmd.arg):
                 self._ents.append(("url", cmd.arg))
 
     def set_last_turn(self, cmds: list[Command]) -> None:
-        keep = [c for c in cmds if c.verb in REPEATABLE]
+        keep = [c for c in cmds if _repeatable(c)]
         if keep and len(keep) == len(cmds):          # içinde içerik taşıyan adım varsa tekrarlama
             self.last_turn = keep
 

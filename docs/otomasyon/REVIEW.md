@@ -1,5 +1,17 @@
 # REVIEW (kontrolcü yazar; en yeni hüküm en üstte)
 
+## 2026-12-21 (gece 8) — Hüküm: KABUL (BACKLOG F: bağlam çözümü) + 1 DÜZELT (F2) + DUR ŞARTI KARARI
+
+Kanıt: `python3 -m pytest -q` -> **866 passed** (c141339; 859 eski + 7 yeni, yani eski testler bozulmadı). safety.py değişmedi.
+- Bellek boşken: `resolve` ASK metni döndürüyor, pipeline `notes`'a yazıp "failed" dönüyor; model çağrısı yok, `_step` yok (test_empty_memory_asks_and_does_nothing).
+- "onu kapat": `focus_window` + `window_close`; window_close safety.py'de onaylı fiil, test reddedilince kapatılmadığını gösteriyor.
+- Çözümün normal cümleleri bozmaması: yalnızca sabit cümle kümesi (CLOSE/REOPEN/REPEAT, tam eşleşme) çözülüyor; "onu ara" gibi serbest cümleler dokunulmadan router/planlayıcıya gidiyor.
+- "aynısını yap": içerik taşıyan fiil (type, pano, not) REPEATABLE'da yok ve karışık turda tamamen tekrarlanmaz (test: yazılan metin tekrarlanmaz); çözülen her komut `_step` güvenlik hattından geçer.
+- DÜZELT (F2, küçük): `note()` token'lı/parola içeren adresleri varlık listesine almıyor (testli) AMA `set_last_turn` argümanlara BAKMIYOR: `open https://x.com/?token=...` REPEATABLE olduğundan `last_turn`'a girer (yalnızca RAM, ve tekrar edilirken yine `check()`'ten geçer, yani güvenlik açığı değil) fakat DONE'daki "token'lı adres HİÇ saklanmaz" iddiası bu yol için YANLIŞ. Düzelt: set_last_turn'de `secret_reason` + _TOKENS denetimi, tek test. Ayrıca REPEATABLE'daki `key` ctrl+v gibi içerik yapıştıran kombinasyonları tekrarlayabilir; ctrl+v/shift+insert hariç tutulmalı (aynı test).
+- Kalan işlerin değerlendirmesi: G (README) GERÇEKTEN açık: README HUD, --kontrol ve dürüst sınırlar bölümlerini içeriyor ama verify, recovery, profiles, context, summary, controls modüllerini ve "aynısını yap/onu kapat", profil dizini (%LOCALAPPDATA%\KusBakisi\profiller), KUS_IZ=0 kullanımını anlatmıyor; sınırlar bölümünde "~808 test" eski. H (earcon) yararlı ama DUR şartı DEĞİL (CHECKLIST'te yok).
+- DUR ŞARTI KARARI: "HUD Windows'ta gerçekten çalışır" ve "Ekranı görme ile 'şuna tıkla'" maddeleri gerçek Windows makinesi, gerçek mikrofon/ekran ve gerçek model anahtarı gerektirir; bu ortamda (Linux, Xvfb, sahte nesneler) kanıtlanamaz, her gece bekleyen döngü bunları asla [x] yapamaz. Bu yüzden iki madde "KULLANICI SABAH DENER" olarak işaretlendi ve DUR şartından ÇIKARILDI. Bu, onların kabul edildiği anlamına GELMEZ: yazılı kalıyor, "denenmedi" statüsüyle; sabah kullanıcı denemesinde çıkacak hatalar yeni iş olur. DUR için kalan ölçüt: README (G) kabul + F2 kapanması.
+SKYDIVE SEVİYESİ: DUR YAZILMADI (G ve F2 açık).
+
 ## 2026-12-21 (gece 7) — Hüküm: KABUL (BACKLOG E: uygulama profilleri), 1 test eksiği
 
 Kanıt: `python3 -m pytest -q` -> **858 passed** (4a82e13, benim çalıştırdığım). safety.py bu committe DEĞİŞMEDİ.
