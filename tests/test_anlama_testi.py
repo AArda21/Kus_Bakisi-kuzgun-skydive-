@@ -54,3 +54,11 @@ def test_fair_to_equivalent_plans():
         ("geri git", "nav back|key ctrl+r"), ("wikipedia", "open https://tr.wikipedia.org/wiki/Atatürk|done")]:
         assert grade(by(part), cmds(plan)) is None, plan
     assert grade(by("wikipedia"), cmds("open https://www.wikipedia.org|done")) == "eksik adım"
+
+
+def test_partial_and_ascii():
+    by = lambda part: next(c for c in CASES if part in c.text)
+    assert grade(by("trendyol"), cmds("open https://www.trendyol.com|list_controls")) in (None, "yarım")
+    assert grade(by("wikipedia"), cmds("open https://www.wikipedia.org|list_controls")) == "yarım"
+    assert grade(by("wikipedia"), cmds("list_controls")) == "eksik adım"
+    assert grade(by("barış manço ara"), cmds("open https://www.youtube.com/results?search_query=baris+manco|click_nth 1")) is None

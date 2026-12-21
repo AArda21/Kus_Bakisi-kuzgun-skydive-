@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Literal
 
 from .executors.controls import choices
+from .parts import Progress, banned, bans, split_parts
 from .context import CLOSE, REOPEN, REPEAT, ContextMemory, resolve as resolve_context
 from .understanding import misread
 from .recovery import BLOCKING, MESSAGES as RECOVERY_MESSAGES, classify, recovery_for, security_dialog_open
@@ -43,6 +44,7 @@ def rounds_for(text: str) -> int:
     return MAX_ROUNDS_COMPLEX if len(toks) >= 12 or sum(t in _CONNECTORS for t in toks) >= 2 else MAX_ROUNDS
 
 MAX_STEPS = 20
+MAX_CALLS = 10      # istek başına plan + kontrol + görsel çağrısı (ücretsiz dakika sınırı)
 MAX_TIMERS = 10
 MAX_LOOK_STEPS = 8
 MAX_RETRIES = 2
@@ -125,7 +127,10 @@ class Pipeline:
         self.ctx = ContextMemory()
         self._choice: tuple[str, list[str], float] | None = None
         self._choice_seen = ("", None)
-        self._open_and_read = self._page_read = False
+        self._open_and_read = self._page_read = self._listed = False
+        self._bans: frozenset[str] = frozenset()
+        self._progress = Progress([])
+        self._calls = 0
         self.timers: dict[int, asyncio.Task] = {}
         self._timer_seq = 0
         self._in_workflow = False
@@ -263,14 +268,15 @@ class Pipeline:
             if wf is not None:
                 return await self._workflow(wf, text, confirm, steps, notes, force_read_only)
         picked = None if force_read_only else self.choice_index(text)
-        if picked is not None:
-            self._read_only = False
+        if picked is not None:             # kilit, okundu bilgisi ve yasaklar sorunun sorulduğu andaki gibi kalır
+            self._start_task(self._choice[0])
             return "planner", await self._choose(picked, confirm, steps, notes)
         self._choice = None
         self._read_only = force_read_only or is_read_only(text)
         # "gmail'i aç ilk maili oku": izinler yalnızca bu ilk cümleden çıkar ve değişmez.
         self._open_and_read = self._read_only and not force_read_only and opens_then_reads(text)
-        self._page_read = False
+        self._page_read = self._listed = False
+        self._start_task(text)
         if not self._read_only and self.researcher is not None and self.projects is not None:
             handled = await self._research_flow(text, confirm, steps, notes)
             if handled is not None:
@@ -384,12 +390,15 @@ class Pipeline:
             notes.append("Prompt panoya kopyalandı; Claude sayfasına Ctrl+V ile yapıştır.")
         return "ok" if out in ("ok", "declined") else out
 
+    def _start_task(self, text: str) -> None:
+        self._bans, self._progress, self._calls = bans(text), Progress(split_parts(text)), 0
+
     def _may_open(self, cmd: Command) -> bool:
         """Aç-ve-oku isteğinde gezinme izni. Sayfa okunduktan sonra yeni adres açılmaz; riskli adlı öğeye hiç basılmaz."""
-        if not self._open_and_read:
-            return False
+        if not self._open_and_read or self._page_read:
+            return False                 # sayfa içeriği görüldü: artık yalnızca okuma
         if cmd.verb in {"open", "search", "launch"}:
-            return not self._page_read
+            return not self._listed
         return cmd.verb in {"scroll", "click_nth", "wait"} or (cmd.verb in {"click", "click_name"} and not is_risky_name(cmd.arg))
 
     async def _step(self, cmd: Command, confirm: Confirm, steps, notes) -> str:
@@ -398,7 +407,7 @@ class Pipeline:
         if len(steps) >= MAX_STEPS and cmd.verb != "done":
             notes.append(f"Adım sınırına ({MAX_STEPS}) ulaşıldı.")
             return "limit"
-        if self._read_only and not self._may_open(cmd) and cmd.verb not in {"read", "selection", "note_list", "project_show", "list_controls", "look", "answer", "done"}:
+        if self._read_only and not self._may_open(cmd) and cmd.verb not in {"read", "selection", "note_list", "project_show", "list_controls", "look", "answer", "done"} | ({"scroll"} if self._open_and_read else set()):
             notes.append("Salt okuma modunda bu işleme izin verilmedi.")
             steps.append((Command(cmd.verb), StepResult(False, "salt okuma")))
             return "denied"
@@ -409,7 +418,14 @@ class Pipeline:
                 return "denied"
             notes.append(answer)
             return "done"
+        no = banned(cmd, self._bans)
+        if no:
+            notes.append(f"\"{no}\" yapma dediğin için bu adımı yapmadım.")
+            steps.append((cmd, StepResult(False, "kullanıcı yasakladı")))
+            return "denied"
         d = check(cmd)
+        if cmd.verb == "submit_search" and not (steps and steps[-1][0].verb == "type_native" and steps[-1][1].ok):
+            d = Decision("confirm", "Enter'a basılacak")       # yazma ile Enter arasına adım girdi
         pre = getattr(self.dispatcher, "preflight", None)
         initial = None
         if d.action != "deny" and pre:
@@ -450,7 +466,7 @@ class Pipeline:
                 return "failed"
             return "done"
         private = cmd.verb in {"type", "type_native", "notepad_write", "uia", "clipboard_set", "clipboard_paste"}
-        self._emit("working", action_name(cmd) if private else format_command(cmd))
+        self._emit("working", self._progress.label + (action_name(cmd) if private else format_command(cmd)))
         if cmd.verb == "look":
             return await self._look(confirm, steps, notes)
         if cmd.verb in {"project_note", "project_set", "project_show"}:
@@ -479,8 +495,10 @@ class Pipeline:
             except Exception:
                 res = StepResult(False, "işlem sonucu alınamadı")
         steps.append((cmd, res))
-        if cmd.verb in {"read", "selection", "list_controls"}:
+        if cmd.verb in {"read", "selection"}:
             self._page_read = True
+        elif cmd.verb == "list_controls":
+            self._listed = True
         if res.ok:
             self.ctx.note(cmd)
         if self.trace is not None:
@@ -608,6 +626,7 @@ class Pipeline:
             notes.append("Ekran görme kapalı: GROQ_API_KEY gerekir ve .env içinde KUS_VISION=0 olmamalı.")
             steps.append((Command("look"), StepResult(False, "ekran görme kapalı")))
             return "failed"
+        self._page_read = True           # görsel model ekranı gördü: okuma kilidi kapanır
         feedback = ""
         tried = "ekranı okuma"
         view = ""
@@ -625,6 +644,10 @@ class Pipeline:
             if self._stop.is_set():
                 return "stopped"
             cmds = []
+            if self._calls >= MAX_CALLS:
+                notes.append("Bu istek için model çağrısı sınırına ulaştım, durdum.")
+                return "limit"
+            self._calls += 1
             if png:
                 try:
                     controls = await self.dispatcher.run(Command("list_controls"))
@@ -707,14 +730,15 @@ class Pipeline:
         task, opts, _ = self._choice
         self._choice = None
         name, seen = self._choice_seen
-        if seen != self._choice_state(name):
+        now = self._choice_state(name)
+        if seen != now or (now is None and hasattr(getattr(self.dispatcher, "native", None), "choice_state")):
             notes.append("Ekran değişti, tıklamadım. İsteği tekrar söyle.")
             return "failed"
         cmd = Command("click_name", opts[index])
         outcome = await self._step(cmd, confirm, steps, notes)      # risk denetimi ve onay aynen geçerli
         if outcome != "ok":
             return "failed" if outcome == "ambiguous" else outcome
-        self._task, self._read_only = task, False
+        self._task = task
         return await self._plan(task, confirm, steps, notes, done=[(cmd, "")])
 
     async def _plan(self, text: str, confirm: Confirm, steps, notes, done=None) -> str:
@@ -738,6 +762,10 @@ class Pipeline:
         expect_msg: str | None = None
         limit = rounds_for(text)
         for _ in range(limit):
+            if self._calls >= MAX_CALLS:
+                notes.append(self._progress.summary() or "Bu istek için model çağrısı sınırına ulaştım, durdum.")
+                return "failed"
+            self._calls += 1
             kw = {"history": history} if history else {}
             gen = self.planner.plan(text, self.watcher.snapshot(), failure, **kw)
             restart: str | None = None
@@ -745,6 +773,7 @@ class Pipeline:
             try:
                 async for cmd in gen:
                     received = True
+                    self._progress.mark(getattr(self.planner, "part", 0))
                     if cmd.verb != "done" and self._uac_open():
                         notes.append(RECOVERY_MESSAGES["dialog"])   # UAC/güvenlik penceresine asla dokunma
                         return "failed"
@@ -777,6 +806,8 @@ class Pipeline:
                     if outcome == "failed" and cmd.verb in {"done", "look"}:
                         return "failed"   # ekran turu başarısızsa aynı işi yeniden planlayıp tekrar döndürme
                     res = steps[-1][1]
+                    if cmd.verb != "done":
+                        self._progress.step(outcome == "ok")
                     if outcome == "failed":
                         cls = classify(res.detail)
                         if cls in BLOCKING:
@@ -837,6 +868,7 @@ class Pipeline:
                 if (not self._read_only and not verified and steps and hasattr(self.planner, "verify")
                         and len(normalize(text).split()) > 5):
                     verified = True
+                    self._calls += 1
                     try:
                         missing = await self.planner.verify(text, self.watcher.snapshot(), [c for c, _ in steps])
                     except (AllProvidersFailed, ProviderError):
@@ -846,6 +878,10 @@ class Pipeline:
                         continue
                 if not self._read_only and steps and all(c.verb in {"list_controls", "read", "wait", "selection"} for c, _ in steps):
                     notes.append("Ekrana baktım ama yapılacak adımı bulamadım. Düğmenin ya da kutunun adını söyler misin?")
+                    return "failed"
+                left = self._progress.summary() if not self._read_only and not getattr(self.planner, "verify_ran", False) else ""
+                if left:                    # kontrol edecek model yok ve işaretlere göre parça eksik: "Yaptım" deme
+                    notes.append(left)
                     return "failed"
                 return "done" if not self._read_only and steps and received and verified else "ok"
             if restart == "observe":

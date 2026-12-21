@@ -45,7 +45,7 @@ class SpeechGate:
     def final(self) -> bool:
         """Bu kesinleşen söz bekleyen sorunun cevabı mı? (konuşma başlangıcını sıfırlar)"""
         start, self._start = self._start, None
-        return self.voice.opened_before(asyncio.get_running_loop().time() if start is None else start)
+        return start is not None and self.voice.opened_before(start)
 
 
 def partial_handler(app: KusBakisi, voice: VoiceConfirm, strip: StatusStrip):
@@ -121,8 +121,9 @@ def main() -> None:
 
             async def on_command(text: str) -> None:
                 """Birleştirilmiş cümle: her zaman yeni istek, hiçbir zaman onay cevabı değil."""
-                if voice.pending:
-                    return                       # önce ekrandaki soru yanıtlanmalı
+                if voice.pending:                # önce ekrandaki soru yanıtlanmalı
+                    strip.set("confirm", "Önce soruyu yanıtla: tekrar evet ya da hayır de")
+                    return
                 strip.set("working", text)       # ne duyduğumuz çalışmadan önce görünsün
                 t = asyncio.create_task(app.handle_text(text, voice))
                 tasks.add(t)

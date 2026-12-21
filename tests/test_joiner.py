@@ -94,7 +94,7 @@ async def test_waiting_tamam_never_answers_a_later_question():
     """H1: soru açılmadan söylenen söz, birleştirici beklerken açılan sorunun cevabı olamaz."""
     from kus_bakisi.__main__ import SpeechGate
     from kus_bakisi.confirm import VoiceConfirm
-    voice, commands = VoiceConfirm(timeout=0.3), []
+    voice, commands = VoiceConfirm(timeout=3), []
     gate = SpeechGate(voice)
 
     async def on_command(t):
@@ -113,7 +113,7 @@ async def test_waiting_tamam_never_answers_a_later_question():
     ask = asyncio.create_task(voice("Mesaj gönderilecek"))
     await asyncio.sleep(0.12)
     assert commands == ["tamam"] and voice.pending                # soru hâlâ bekliyor
-    await asyncio.sleep(0.25)
+    voice.feed("hayır")
     assert await ask is False
     gate.partial()                                                  # konuşma sorudan ÖNCE başladı
     await asyncio.sleep(0.02)
@@ -121,6 +121,9 @@ async def test_waiting_tamam_never_answers_a_later_question():
     await asyncio.sleep(0.02)
     await final("evet", held=True)
     assert voice.pending
+    await final("evet", held=True)                                  # kısmi metin hiç gelmedi: başlangıcı bilinmiyor
+    assert voice.pending
+    await asyncio.sleep(0.52)
     gate.partial()                                                  # soru ekrandayken başlayan "evet"
     await final("evet")
     assert await ask is True

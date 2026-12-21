@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import AsyncIterator
 from urllib.parse import urlparse
 
 from .commands import Command, format_command, parse_line, looks_like_command
+from .parts import split_parts
 from .providers import ProviderChain
 from .router import is_read_only, opens_then_reads
 from .state import ScreenState
@@ -86,6 +88,9 @@ click <metin>, click_name <ad>, click_nth <n>, scroll up|down. Her satıra bir k
 Yazma, gönderme ve silme yetkin yok."""
 
 
+_PART_MARK = re.compile(r"^\s*#+\s*(\d)\b")
+
+
 class PlanCache:
     def __init__(self, path: Path, max_items: int = 100):
         self.path, self.max_items = Path(path), max_items
@@ -122,11 +127,13 @@ class Planner:
     def __init__(self, chain: ProviderChain, cache: PlanCache):
         self.chain, self.cache = chain, cache
         self.bad_line = ""         # komut gibi görünen ama çözülemeyen ilk satır; sonrası çalıştırılmaz
+        self.part = 0              # modelin son yazdığı "# n" parça işareti
+        self.verify_ran = False
         self.withheld = False      # ekran gözlemi gizlilik nedeniyle modele verilmedi
 
     async def plan(self, text: str, state: ScreenState, failure: str | None = None,
                    history: list[tuple[Command, str]] | None = None) -> AsyncIterator[Command]:
-        self.bad_line, self.withheld = "", False
+        self.bad_line, self.withheld, self.part = "", False, 0
         key = _cache_key(text, state)
         readonly = is_read_only(text)
         if not readonly and failure is None and not history:
@@ -136,6 +143,10 @@ class Planner:
                     yield c
                 return
         head = f"İstek: {text}"
+        parts = split_parts(text)
+        if len(parts) > 1 and not readonly:
+            head += ("\nParçalar (yalnızca yol gösterir, İstek geçerlidir): " + " ".join(f"{i}) {p}" for i, p in enumerate(parts, 1))
+                     + "\nHer parçanın komutlarından önce tek satırda `# numara` yaz, örn. `# 2`.")
         full, safe, user_obs, hidden = "", "", "", ""
         if history:
             done = "\n".join(f"- {format_command(c)}" for c, _ in history)
@@ -160,6 +171,10 @@ class Planner:
             buf += chunk
             while "\n" in buf:
                 line, buf = buf.split("\n", 1)
+                m = _PART_MARK.match(line)
+                if m:
+                    self.part = int(m.group(1))
+                    continue
                 c = parse_line(line)
                 if c:
                     cmds.append(c)
@@ -186,6 +201,10 @@ class Planner:
 
     async def verify(self, text: str, state: ScreenState, done: list[Command]) -> str | None:
         """İş bittiğinde ekrandan kontrol: eksik varsa kısa açıklama, yoksa None."""
+        self.verify_ran = False
+        parts = split_parts(text)
+        if len(parts) > 1:
+            text += "\nParçalar: " + " ".join(f"{i}) {p}" for i, p in enumerate(parts, 1)) + "\nEksikse numarasını yaz: EKSİK 3: ..."
         steps = "\n".join(f"- {format_command(c)}" for c in done[-12:])
         safe_steps = "\n".join(f"- {c.verb}" for c in done[-12:])
         user = f"İstek: {text}\n\nYapılan adımlar:\n{steps}\n\nEkran durumu:\n{state.summary()}"
@@ -199,6 +218,7 @@ class Planner:
                 return None
         async for chunk in chain.stream(VERIFY_SYSTEM, user, safe_user=safe):
             out += chunk
+        self.verify_ran = True
         for line in out.splitlines():
             s = line.strip()
             if s.upper().startswith(("EKSİK", "EKSIK")):

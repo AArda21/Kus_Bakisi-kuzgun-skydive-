@@ -5,6 +5,7 @@ import asyncio
 
 from .textnorm import normalize
 
+ANSWER_GAP = 0.5       # soruyu okumadan verilen cevap cevap değildir (kısmi metin gecikmesi de bu payın içinde)
 _YES = {"evet", "tamam", "onayla", "onaylıyorum", "olur", "yap"}
 
 
@@ -31,7 +32,7 @@ class VoiceConfirm:
 
     def opened_before(self, moment: float) -> bool:
         """Soru, `moment` anında (konuşma başlarken) zaten ekranda mıydı? Önce söylenen söz cevap sayılmaz."""
-        return self.pending and self._opened <= moment
+        return self.pending and self._opened + ANSWER_GAP <= moment
 
     @property
     def pending(self) -> bool:

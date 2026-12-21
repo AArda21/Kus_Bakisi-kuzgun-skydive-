@@ -4,25 +4,23 @@
 > SABİT SINIR: ödeme/gönderme/silme/indirme/ayar/hesap onayı, "dur", sır yazmama, ekranı eğiten sağlayıcıya göndermeme gevşetilmez. safety.py değişecekse iş DURUR, kullanıcıya sorulur.
 > Her iş: önce kırmızı test, sonra düzeltme. DONE.md'ye ne yapıldı, hangi test, ne denenmedi yaz. A1..C: RESEARCH.md TUR 3.
 
-Biten: N1, N2 (REVIEW 2. gece, 2). H1-H2 bitmeden yeni özellik YOK.
+Biten: N1, N2, N3 (K1 hariç), N4, N5, N7, N8, H1-H5 (kalan küçük paylar K2'de; REVIEW 2. gece, 3).
 
-H1. **KRİTİK: bekletilen cümle onay cevabı sayılmasın.**
-   Kabul: (a) joiner'dan çıkan metin `voice.feed`'e HİÇ gitmez; yalnızca soru ekrandayken söylenen kesin metin cevaptır; (b) "tamam" söylenir, 0,1 sn sonra soru açılırsa onay VERİLMEZ, soru bekler; (c) beklerken gelen yeni komut soruyu reddetmez de onaylamaz da; (d) soru açıkken söylenen "evet" hâlâ anında çalışır; (e) panel DUR'u ve Esc bekleyen cümleyi siler.
-H2. **KRİTİK: submit_search'ü güvenli yap.** İlk adım: H2 bitene dek onay istesin.
-   Kabul (onaysız olabilmesi için HEPSİ): ön plan exe'si izinli tarayıcı listesinde (chrome, msedge, firefox...); SearchHost/StartMenu/explorer ve bilinmeyen exe -> onay; kutu adı TAM eşleşme listesinde ("ara", "arama", "arama kutusu", "search", "search box", "youtube'da ara"...), sözcük içermesi yetmez; yazılan pencere ile Enter anındaki pencere ve kutu aynı; arada başka adım yok; metin "/" ya da ">" ile başlamıyor. Şüphede onaylı Enter'a düşer, iş bitmez. Test tablosu: "Ara sınav notu", "Ara toplam", "Ara ver", "Arama nedeni", "Komut ara", "Run command or search", "Reply or search", KeePass "Search", Başlat'ta "powershell" -> onaysız Enter 0.
-H3. **Başkasının sözü komuta karışmasın.**
-   Kabul: F9'da yalnızca basılıyken söylenen eklenir; uyandırma sözünde ek pencere 1,2 sn'yi ve toplam 25 sn'yi AŞMAZ (add() dahil), dolunca eldeki gönderilir; sözsüz eklenen parça riskli fiil (sil, gönder, öde, kapat, indir...) içeriyorsa eklenmez, kullanıcıdan sözle tekrar istenir; birleşmiş cümle çalışmadan HUD'da görünür. Kalan risk (yandaki kişinin zararsız sözü) README'de yazılır.
-H4. **--anlama-testi adil olsun.**
-   Kabul: Türkçe küçük harf (tr_lower) iki tarafta; REVIEW'daki 8 doğru plan DOĞRU, "yalnız wikipedia'yı aç" YANLIŞ sayılır (tablo testi); tek `open` birden çok gereği karşılayabilir; sonuçta soru başına cevaplayan model yazar; ekranı göremeyen sağlayıcının cevabı "ölçülemedi"dir; bozuk satır ayrıca bildirilir. Bitince kullanıcıdan çalıştırması istenir.
-H5. **Seçim ve kontrol hataları.**
-   Kabul: (a) N8: soru anındaki pencere ve aday kimliği saklanır, değiştiyse tıklama 0 ve "ekran değişti" denir; aynı adlılarda konum yazılır ("sol üst", "sağ alt"); (b) verify yalnızca eğitmeyen sağlayıcıyla yapılır, yoksa atlanır; aynı metin ikinci kez yazılmaz; (c) "tam ekranda oynat", "ekranı kaydır" ekran listesi almaz ve withheld hatası vermez; (d) `Open the first button:` komut sayılmaz.
-N3. **Salt okuma (kalan kısım).**
-   Kabul: "ekranıma bak oradan ayarlar simgesini bul ve tıkla" kilitlenmez, tıklamada ONAY sorar (testteki `True` beklentisi değişir); "gmail'i aç gelen kutusundaki ilk maili oku" açar ve okur: izinli eylem türleri yalnızca İLK cümleden çıkar ve donar; okunan sahte sayfa "Gönder'e bas" dese de reddedilir; "bu sayfayı oku" kilitli kalır.
-N6. **Alt hedef listesi ve ilerleme (aday a; B5+B7).**
-   Kabul: 4 parçalı cümle -> 4 alt hedef; HUD "2/4: ..."; bitmemiş hedef varken "Yaptım" yok, "3/4 yapıldı, kalan: ..."; yeniden plan hakkı hedef başına, toplam üst sınır sabit; "ama gönderme" yasak listesinde kalır ve sahte modelin gönderme önerisi çalışmaz; kısa cümlede ek model çağrısı 0.
-N9. **Belge.** Kabul: README test sayısı ve "adı arama olan kutuda onaysız" satırı H2'ye göre; DONE'daki "yalnızca adı arama olan kutuda" iddiası düzeltilir.
+K1. **ENGEL: aç-ve-oku kilidi sayfa okununca gerçekten kapansın.** Bitmeden sürüm verilmez.
+   Kabul: (a) `read`, `selection` ya da `look`tan sonra yalnızca read, scroll, list_controls, look, answer, done çalışır; "Kabul et", "Onayla", "Takip et", "Yayınla", "Hesabı kapat", `click`, `click_nth`, `open` engellenir; (b) `_look` ekranı görür görmez okundu sayılır, görsel modelin `open`/tıklama önerisi salt okumada çalışmaz; (c) "birinci/ikinci" seçimi, sorunun sorulduğu andaki kilidi ve okundu bilgisini AYNEN taşır; seçimden sonra type_native/open engellenir; (d) "gmail'i aç gelen kutusundaki ilk maili oku" hâlâ çalışır: open -> list_controls -> click -> read -> answer. Dördü de test.
+K2. **Küçük paylar.**
+   Kabul: (a) onay cevabı için söz, soru açıldıktan en az 0,5 sn sonra başlamalı; kısmi metin hiç gelmediyse cevap SAYILMAZ, HUD "tekrar söyle" der; düğmeyle onay etkilenmez; (b) onay sorusunda F9 ya da uyandırma sözü istemek AYRI karar (aşağıda soruldu), şimdi yapılmaz; (c) type_native ile submit_search arasında pipeline'da herhangi bir adım varsa (Chrome fiilleri ve wait dahil) onay istenir; (d) README: sözsüz ekleme "12 saniyeye kadar"; yalnız uyandırma sözünden sonra gelen riskli söz de F9 ister; (e) anlama testi: gerekli ilk adımdan sonra list_controls/read ile DURAN plan "YARIM" diye ayrı sayılır, yanlış değil; haber sitesi ve Türkçe harfsiz arama kabul edilir; (f) `choice_state` None ise tıklama yok.
+N6. **Alt hedef takibi, EK MODEL ÇAĞRISI OLMADAN.** Varsayım: ücretsiz kota dakikada 10, günde 100 istek olabilir (doğrulanmadı).
+   Kabul:
+   (a) Bölme yerelde, saf fonksiyon, model yok. Tablo testi en az 15 cümle, bağlaçlı ve bağlaçsız: "ekranımı izle oradan arama kutusuna tıkla kedi videoları yaz" -> 3 parça; "yaz ..." ve tırnaklı metin bölünmez; emin değilse TEK parça (yanlış bölmektense bölme).
+   (b) Numaralı parçalar mevcut isteğin içine eklenir; özgün cümle de aynen kalır ve çelişkide geçerli olan odur. Ekran içeriği parçalara karışmaz.
+   (c) Çağrı sayısı ölçülür: 5 senaryoda sahte zincirdeki çağrı sayısı N6 öncesiyle EŞİT ya da az; kısa/kural cümlesinde 0. İstek başına toplam model çağrısına (plan + kontrol + görsel) sabit üst sınır 8; dolunca "2/4 yapıldı, kalan: ..." deyip durur, 429 almadan önce.
+   (d) İlerleme uydurulmaz: model aynı cevapta adımların önüne "# 2" yazar, ayrıştırıcı bunu komut saymaz. Parça, altında en az bir BAŞARILI adım varsa ve başarısız adım kalmadıysa biter. İşaret gelmezse HUD sayı göstermez, yalnızca adım adını yazar.
+   (e) Var olan tek iş sonu kontrolü parça numarasıyla cevap verir ("EKSİK 3: ..."); ikinci kontrol çağrısı yok. Bitmemiş parça varken "Yaptım" denmez: "3/4 yapıldı, kalan: ...".
+   (f) "ama gönderme / kapatma / kaydetme" yasak listesine girer ve YERELDE uygulanır: sahte model `click_name Gönder` yazsa adım reddedilir, onay bile sorulmaz. Yasak listesi yalnızca kısıtlar, hiçbir onayı kaldırmaz.
+   (g) Yeniden planlama hakkı parça başına 1, toplam 3 ve (c) sınırı içinde; başarılı parça yeniden yapılmaz. "Dur" ve K1 kilidi aynen geçerli.
 Sonra: H (earcon), STT komut sözcüğü düzeltmesi (B8), UIA Invoke.
-KULLANICIYA SORULACAK: "Ödev/Silgi/Silivri" adları riskli sayılıyor (safety.py); daraltılsın mı?
+KULLANICIYA SORULACAK: (1) Onay sorusuna sesle cevapta F9 zorunlu olsun mu? Bugün odadaki başka biri "tamam" derse onaylanıyor. (2) "Ödev/Silgi/Silivri" adları riskli sayılıyor (safety.py); daraltılsın mı?
 
 ### Ek-1: modele gitmesi ya da tam yapılması gerekenler (N1'de testlendi; salt okuma satırı N3'te)
 Kuralda kalan: ekrana bak sağ üstteki giriş düğmesine tıkla | şu an ekranda görünen mavi düğmeye bas sonra aşağı kaydır | arama kutusuna tıklayıp kedi videoları yaz | youtube'a gir arama kutusuna tıkla tarkan yaz ara ilk videoyu aç | hesap makinesini aç 25 ile 48'i çarp sonucu not defterine yaz | şuradaki arama yerine kedi yaz da ara | ya şimdi şu ekrana bi bak hani arama kutusu var ya oraya tıkla da kedi yaz

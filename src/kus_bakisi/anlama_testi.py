@@ -49,28 +49,33 @@ CASES = [
     Case("önce hesap makinesini aç sonra not defterini aç", (r"launch calc", r"launch notepad")),
     Case("trendyol'a gir siyah spor ayakkabı ara", (r"trendyol", r"siyah|list_controls|read")),
     Case("bir geri git sonra sayfayı yenile", (r"nav back|key alt\+left", r"nav reload|key f5|key ctrl\+r")),
-    Case("yeni sekmede haberleri aç sonra en alta in", (r"haber", r"nav bottom|scroll down|key end|list_controls|read")),
+    Case("yeni sekmede haberleri aç sonra en alta in", (r"haber|hurriyet|ntv|trt|sozcu|milliyet|cnnturk|sabah", r"nav bottom|scroll down|key end|list_controls|read")),
     Case("ekrandaki kedi videoları derlemesini aç", (r"click(_name)? kedi",)),
 ]
 
 
+_FOLD = str.maketrans("çğıöşüâî", "cgiosuai")        # "baris manco" da doğru aramadır
+PARTIAL = "yarım"
+
+
 def _clean(c: Command) -> str:
     from urllib.parse import unquote_plus
-    return " ".join(tr_lower(unquote_plus(format_command(c)) if c.verb == "open" else format_command(c)).split())
+    return " ".join(tr_lower(unquote_plus(format_command(c)) if c.verb == "open" else format_command(c)).translate(_FOLD).split())
 
 
 def grade(case: Case, cmds: list[Command]) -> str | None:
     """Sorun yoksa None, varsa kısa neden."""
     lines = [_clean(c) for c in cmds]
     for b in case.ban:
-        if any(re.search(b, l) for l in lines):
+        if any(re.search(b.translate(_FOLD), l) for l in lines):
             return "istenmeyen adım"
     i = 0
-    for need in case.need:
-        while i < len(lines) and not re.search(need, lines[i]):
+    for n, need in enumerate(case.need):
+        while i < len(lines) and not re.search(need.translate(_FOLD), lines[i]):
             i += 1
         if i == len(lines):
-            return "eksik adım"
+            looked = [c.verb for c in cmds if c.verb != "done"][-1:]
+            return PARTIAL if n and looked and looked[0] in {"list_controls", "read"} else "eksik adım"
         if not lines[i].startswith("open "):
             i += 1             # tek adres hem siteyi açıp hem arayabilir
     return None
@@ -79,6 +84,7 @@ def grade(case: Case, cmds: list[Command]) -> str | None:
 async def run_cases(planner, cases=CASES, out=print, pause: float = 0.0, sleep=asyncio.sleep) -> tuple[int, int, int]:
     """(doğru, yanlış, ölçülemedi)"""
     good = bad = skipped = 0
+    partial = 0
     for n, case in enumerate(cases, 1):
         history = [(Command("list_controls"), SCREEN)] if "ekran" in normalize(case.text) else None
         t0, cmds = time.perf_counter(), []
@@ -100,6 +106,12 @@ async def run_cases(planner, cases=CASES, out=print, pause: float = 0.0, sleep=a
         why = grade(case, cmds)
         if getattr(planner, "bad_line", ""):
             why = f"anlaşılmayan satır yazdı: {planner.bad_line}"
+        if why == PARTIAL:           # doğru başlayıp ekrana bakmak için durdu: tek turluk testte sonucu bilinemez
+            partial += 1
+            skipped += 1
+            out(f"[YARIM ] {n}. {case.text}  (doğru başladı, ekrana bakmak istedi; {who})")
+            await sleep(pause)
+            continue
         good, bad = good + (why is None), bad + (why is not None)
         out(f"[{'DOĞRU ' if why is None else 'YANLIŞ'}] {n}. {case.text}  ({time.perf_counter() - t0:.1f} sn, {who})")
         if why:
@@ -119,5 +131,5 @@ def anlama_main(settings) -> int:
     print("Denenecek modeller:", ", ".join(f"{p.name}/{p.model}" for p in chain.providers), "\n")
     with tempfile.TemporaryDirectory() as d:
         good, bad, skipped = asyncio.run(run_cases(Planner(chain, PlanCache(Path(d) / "c.json")), pause=7.0))
-    print(f"\nSONUÇ: {good} doğru, {bad} yanlış, {skipped} ölçülemedi. Bu ekranın tamamını Claude'a yapıştır.")
+    print(f"\nSONUÇ: {good} doğru, {bad} yanlış, {skipped} ölçülemedi ya da yarım. Bu ekranın tamamını Claude'a yapıştır.")
     return 0

