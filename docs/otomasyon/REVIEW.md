@@ -1,5 +1,28 @@
 # REVIEW (kontrolcü yazar; en yeni hüküm en üstte)
 
+## 2026-12-22 (2. gece, 6) — Hüküm: M1 KABUL. Sürüm: **VERİLEBİLİR** (deneme sürümü)
+
+Kapsam: 2bae1f6. Kanıt: pytest **1049 passed**; 20 senaryo sahte model/arka uçla çalıştırıldı. safety.py değişmedi.
+- Adım çalışmadan `done`: uzun, kısa, ekranlı ve yalnız eğiten sağlayıcılı istekte artık "failed" ve anlaşılır mesaj. Kural yolu, saat cevabı, "birinci" seçimi ve aç-ve-oku etkilenmedi.
+- Kontrol 429 alırsa "sonucu kontrol edemedim", EKSİK'ten sonra devam edilirse "ikinci kez kontrol edemedim" deniyor.
+
+### SKYDIVE SEVİYESİ: DUR (gece döngüsü için)
+Anlamı: bu ortamda testle kanıtlanabilen tüm CHECKLIST maddeleri kabul edildi. "Skydive kadar iyi" ya da "cümleleri anlıyor" demek DEĞİLDİR.
+**Gerçek modelle ölçülmedi.** Testler cümlenin modele ulaştığını ve modelin yazdığı adımların doğru, güvenli işlendiğini gösterir; modelin doğru adımı yazacağını göstermez.
+
+DENENMEYENLER:
+1. Gerçek Groq/Gemini/NVIDIA cevapları, model adlarının hesapta açık olması, gerçek kota.
+2. Gerçek mikrofon: nefes birleştirme süreleri, 0,5 sn onay payı, sınıf gürültüsü.
+3. Gerçek Windows: HUD, düğme bulma, arama kutusu tanıma, pencere değişimi, UAC.
+4. .bat dosyaları ve Kur.bat kurulumu; canlı siteler; görsel modelle tıklama.
+
+BİLİNEN SINIRLAR (kullanıcıya söylenmeli):
+- Yalnız NVIDIA/Gemini anahtarı varken ya da kontrol modeli beklenmedik cevap verince yarım iş hâlâ düz "Yaptım" diyebilir.
+- Soru ekrandayken odadaki başka birinin "tamam"ı onaylar; uyandırma sözüyle konuşurken çevredeki sözler 12 sn'ye kadar komuta eklenebilir.
+- "X"/"Çıkış" düğmesi ve ctrl+shift+w, "kapatma" yasağından kaçar.
+
+SABAH KULLANICI: eski `.env` anahtarlarını yeni klasöre taşır, `KUS_VISION=0` satırını siler, Kontrol.bat ve Anlama-Testi.bat çıktısını yapıştırır. Puan ya da Windows hatası yeni iş olur ve döngü yeniden açılır.
+
 ## 2026-12-22 (2. gece, 5) — Hüküm: L1 KABUL. Sürüm: **VERİLEBİLİR** (deneme). DUR için tek engel: M1
 
 Kapsam: b6c8ca1. Kanıt: pytest **1042 passed**; önceki hükmün 1-6. madde cümleleri ve 12 yeni senaryo yeniden çalıştırıldı (sahte model/arka uç). **Gerçek model, mikrofon, Windows ve .bat dosyaları denenmedi.** safety.py değişmedi; yeni onay ya da kilit deliği bulmadım.

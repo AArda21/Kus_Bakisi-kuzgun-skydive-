@@ -1,14 +1,12 @@
 # BACKLOG (kontrolcü yönetir; en üstteki iş SIRADAKİ iştir)
-> DURUM: DEVAM. Önceki DUR geçersiz (REVIEW 22 Aralık). Hedef: uzun ve zor cümleyi anlayıp yapmak.
+> DURUM: DUR (REVIEW 22 Aralık, 2. gece, 6). Sürüm VERİLEBİLİR (deneme). Aşağıdakiler isteğe bağlı; kullanıcının Anlama-Testi puanı ve Windows hataları hepsinin önüne geçer.
 > KULLANICI KARARI: arayüz Skydive tarzı yüzen HUD; sohbet paneli değil. Gereksiz onay istemesin.
 > SABİT SINIR: ödeme/gönderme/silme/indirme/ayar/hesap onayı, "dur", sır yazmama, ekranı eğiten sağlayıcıya göndermeme gevşetilmez. safety.py değişecekse iş DURUR, kullanıcıya sorulur.
 > Her iş: önce kırmızı test, sonra düzeltme. DONE.md'ye ne yapıldı, hangi test, ne denenmedi yaz. A1..C: RESEARCH.md TUR 3.
 
 Biten: N1-N5, N7, N8, H1-H5, K1, K2, N6, L1 (kalan paylar L2'de; REVIEW 2. gece, 5). Sürüm VERİLEBİLİR (deneme, bilinen hatalarla).
 
-M1. **DUR'dan önceki tek iş: adım çalışmadan "Yaptım" denmesin.**
-   Kabul (test, ek model çağrısı yok): salt okuma dışı bir istekte hiçbir eylem başarıyla çalışmadan `done` gelirse durum "failed", mesaj "Ne yapacağımı çıkaramadım, başka türlü söyler misin?"; uzun cümle, kısa cümle ve yalnız eğiten sağlayıcı ayrı ayrı denenir. Kural yolu, `say`/not/zamanlayıcı cevapları ve "birinci/ikinci" seçimi (tıklama yapılmış sayılır) etkilenmez.
-L2. **Sonraki tur (DUR'u engellemez).** Kontrol yapılamadıysa ya da EKSİK'ten sonra alakasız iş yapıldıysa mesaj "Yaptım" yerine "Şunları yaptım, sonucu doğrulayamadım"; "X/Çıkış" ve ctrl+shift+w yasağa eklensin. Aç-ve-oku'da listeden sonraki tıklama en çok 2 ve "kabul/onay/abone/takip/yayınla/kapat/çıkış" adlarında onaylı; erken "evet"te HUD "tekrar söyle"; MAX_CALLS gerçek HTTP isteğini saysın.
+L2. **Sonraki tur (DUR'u engellemez).** Yalnız eğiten sağlayıcı varken ve kontrol TAMAM/EKSİK dışında cevap verince de "kontrol edemedim" densin. Kontrol yapılamadıysa ya da EKSİK'ten sonra alakasız iş yapıldıysa mesaj "Yaptım" yerine "Şunları yaptım, sonucu doğrulayamadım"; "X/Çıkış" ve ctrl+shift+w yasağa eklensin. Aç-ve-oku'da listeden sonraki tıklama en çok 2 ve "kabul/onay/abone/takip/yayınla/kapat/çıkış" adlarında onaylı; erken "evet"te HUD "tekrar söyle"; MAX_CALLS gerçek HTTP isteğini saysın.
 Sonra: H (earcon), STT komut sözcüğü düzeltmesi (B8), UIA Invoke.
 KULLANICIYA SORULACAK: (1) Onay sorusuna sesle cevapta F9 zorunlu olsun mu? Bugün odadaki başka biri "tamam" derse onaylanıyor. (2) "Ödev/Silgi/Silivri" adları riskli sayılıyor (safety.py); daraltılsın mı?
 

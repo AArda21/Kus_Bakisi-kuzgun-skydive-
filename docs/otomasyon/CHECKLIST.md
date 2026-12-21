@@ -1,5 +1,5 @@
 # Skydive seviyesi kontrol listesi (kontrolcü günceller, [x] = kabul, yalnızca KANITLI)
-Son güncelleme: 22 Aralık, b6c8ca1, 1042 test yeşil. Sürüm: VERİLEBİLİR (deneme). DUR için kalan: M1.
+Son güncelleme: 22 Aralık, 2bae1f6, 1049 test yeşil. DUR. Sürüm: VERİLEBİLİR (deneme). Gerçek model, mikrofon, Windows ve .bat denenmedi.
 
 ## Uzun cümle anlama (DUR şartı; hepsi testli olmalı)
 - [x] Kullanıcının cümlesi bağlaçsız/virgülsüz de modele gider, cümle ekrana yazılmaz — test_uzun_cumle + kontrolcünün 30 yeni cümlesinde 29 (kalan 1: N3)
@@ -18,7 +18,7 @@ Son güncelleme: 22 Aralık, b6c8ca1, 1042 test yeşil. Sürüm: VERİLEBİLİR 
 - [x] Araştırma modu + proje notları + prompt yaz — testli; canlı internetle denenmedi
 - [x] Güvenlik kapıları — H1, H2, K1 kapandı, safety.py değişmedi, ekran içeriği eğiten sağlayıcıya gitmiyor; bilinen açık yol yok. Gerçek Windows'ta denenmedi
 - [x] Çok adımlı işi yapar ve sonunda kontrol eder — ses/sekme/yakınlaştırma istemde, biçim hatası işi bitirmiyor; gerçek modelle ölçülmedi
-- [ ] İş sonu özeti doğru — model yalnızca `done` yazarsa hiçbir şey yapmadan "Yaptım." diyor (M1)
+- [x] İş sonu özeti: adım çalışmadan "Yaptım" denmez, kontrol 429 alırsa söylenir — kalan sınırlar L2'de
 - [x] README dürüst ve güncel — test sayısı ve 12 sn payı doğru; L1 bitince bilinen hatalar yeniden bakılır
 - [x] Kısa Türkçe komutlar — test_anlama (~45 durum)
 - [ ] (KULLANICI DENER; DUR şartı dışı) HUD Windows'ta — kullanıcı uygulamayı Windows'ta açtı; şeffaflık/sürükleme/DUR için ayrıntılı geri bildirim yok
