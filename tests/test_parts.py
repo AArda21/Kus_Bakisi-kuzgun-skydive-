@@ -177,3 +177,23 @@ def test_looking_alone_does_not_finish_a_part():
         pr.mark(n)
         pr.look()
     assert pr.summary() == "1/2 yapıldı, kalan: ara düğmesine tıkla."
+
+
+@pytest.mark.parametrize("s", [LONG, "bana bir güzellik yap", "ekranıma bak mavi yere tıkla"])
+@pytest.mark.parametrize("trains", [False, True])
+async def test_done_without_any_step_is_not_success(tmp_path, s, trains):
+    ch, disp, p = run(tmp_path, ["done"], trains=trains)
+    r = await p.handle_text(s, yes)
+    assert r.status == "failed" and not r.message.startswith("Yaptım") and all(c.verb == "list_controls" for c in disp.ran)
+    assert len(ch.users) <= 2
+
+
+async def test_unchecked_result_says_so(tmp_path):
+    from kus_bakisi.providers import AllProvidersFailed
+    ch, _, p = run(tmp_path, ["open https://www.youtube.com\ndone"])
+
+    async def limited(*a):
+        raise AllProvidersFailed("429")
+    p.planner.verify = limited
+    r = await p.handle_text(LONG, yes)
+    assert "kontrol edemedim" in r.message

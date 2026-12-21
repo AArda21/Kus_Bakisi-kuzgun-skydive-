@@ -1,5 +1,19 @@
 # REVIEW (kontrolcü yazar; en yeni hüküm en üstte)
 
+## 2026-12-22 (2. gece, 5) — Hüküm: L1 KABUL. Sürüm: **VERİLEBİLİR** (deneme). DUR için tek engel: M1
+
+Kapsam: b6c8ca1. Kanıt: pytest **1042 passed**; önceki hükmün 1-6. madde cümleleri ve 12 yeni senaryo yeniden çalıştırıldı (sahte model/arka uç). **Gerçek model, mikrofon, Windows ve .bat dosyaları denenmedi.** safety.py değişmedi; yeni onay ya da kilit deliği bulmadım.
+
+- L1 (a)-(f) ölçütleri sağlandı: EKSİK sonrası boş `done` artık "Tam bitiremedim, kalan: ..."; istenen arama, reklam kapatma ve "Geçmişi silme" sayfası engellenmiyor; "Yolla"/"İlet"/"Satın al" yasağa takılıyor; "kapat düğmesine" bölünmüyor; kurtarılan adım bitiyor, yalnız bakılan parça bitmiyor; biçim hatası bir kez düzelttiriliyor, güvenlik reddi yine bitiriyor. Çağrı sayıları 5 senaryoda değişmedi (2, 2, 4, 0, 0).
+
+### ENGEL (M1)
+**Hiçbir şey yapmadan "Yaptım."** Model ilk cevabında yalnızca `done` yazarsa sonuç "ok / Yaptım.", çalışan adım 0 (uzun, kısa ve yalnız-NVIDIA/Gemini durumlarının üçünde de denendi). Anlamayan modelin en olağan cevabı bu olabilir ve kullanıcının asıl şikâyetine denk düşer. Yeni değil: bu gecenin ilk denetiminde çıktısını gördüm ama hata diye yazmadım.
+
+### Engellemeyen sınırlar (L2)
+- EKSİK sonrası ALAKASIZ bir başarılı iş (örn. kaydırma) yine "Yaptım" dedirtiyor; ikinci kontrol, ek çağrı olmasın diye yok.
+- Kontrol çağrısı 429 alırsa ya da "TAMAM/EKSİK" dışında cevap verirse ve model parça işareti yazmadıysa yarım iş "Yaptım" sayılıyor.
+- Yasaktan kaçanlar: "X"/"Çıkış" düğmesi, `ctrl+shift+w`, "yorum yapma" ve "tuşuna basma" cümleleri.
+
 ## 2026-12-22 (2. gece, 4) — Hüküm: K1, K2 KABUL; N6 KISMEN. Sürüm: **VERİLEBİLİR** (deneme sürümü, bilinen hatalarla)
 
 Kapsam: 37ec60f. Kanıt: pytest **1029 passed**; paketten açılan kopyada da 1029 passed. Denemeler gerçek kod, sahte model/arka uç ile. **Gerçek model, mikrofon ve Windows ile ölçülmedi.** safety.py değişmedi.

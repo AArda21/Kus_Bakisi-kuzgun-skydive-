@@ -754,7 +754,7 @@ class Pipeline:
         verified = False
         ambiguous = 0
         bad_lines = 0
-        missing_note, deeds_then = "", 0
+        missing_note, deeds_then, unchecked = "", 0, False
         if not self._read_only and not history and _LOOK_FIRST.search(tr_lower(text)):
             # "ekranıma bak…": öğe listesi ilk istekle birlikte gitsin (bir model çağrısı kazanılır)
             first = Command("list_controls")
@@ -796,6 +796,9 @@ class Pipeline:
                         history.append((cmd, "Bu metin zaten yazıldı, yeniden yazılmadı."))
                         continue
                     outcome = await self._step(cmd, confirm, steps, notes)
+                    if outcome == "done" and cmd.verb == "done" and not self._read_only and not steps:
+                        notes.append("Ne yapacağımı çıkaramadım, başka türlü söyler misin?")
+                        return "failed"          # hiçbir şey yapılmadan "bitti" başarı değildir
                     if outcome == "done" and cmd.verb == "done" and not self._read_only and steps:
                         break   # bitti denildi: aşağıda ekrandan kontrol edilecek
                     if outcome == "done" and cmd.verb == "look" and not self._read_only:
@@ -889,7 +892,7 @@ class Pipeline:
                     try:
                         missing = await self.planner.verify(text, self.watcher.snapshot(), [c for c, _ in steps])
                     except (AllProvidersFailed, ProviderError):
-                        missing = None
+                        missing, unchecked = None, True
                     if missing:
                         missing_note = "Tam bitiremedim, kalan: " + ("(gizlendi)" if secret_reason(missing) else missing[:100])
                         deeds_then = _deeds(steps)
@@ -905,6 +908,10 @@ class Pipeline:
                 if left:                    # kontrol edecek model yok ve işaretlere göre parça eksik: "Yaptım" deme
                     notes.append(left)
                     return "failed"
+                if missing_note:
+                    notes.append("Devam ettim ama ikinci kez kontrol edemedim. Şuna bak: " + missing_note.partition("kalan: ")[2])
+                elif unchecked:
+                    notes.append("Adımları yaptım ama sonucu kontrol edemedim (ücretsiz model sınırı dolmuş olabilir).")
                 return "done" if not self._read_only and steps and received and verified else "ok"
             if restart == "format":
                 continue

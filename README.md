@@ -14,7 +14,7 @@ Seçenekler: `KUS_UI=panel` (Edge/Chrome uygulama penceresinde web paneli), `KUS
 - İz günlüğü `%LOCALAPPDATA%\KusBakisi\iz.jsonl`: yalnızca eylem türü ve sonucu; yazılan metin, pano ve arama içeriği kaydedilmez. Kapatmak için `KUS_IZ=0`.
 
 ## Dürüst sınırlar (neler denendi, neler denenmedi)
-Denendi (otomatik testler, 1042): yönlendirici, planlayıcı, güvenlik/onay kuralları, araştırma ve prompt yazma akışı, iş sonu kontrolü, döngü algılama, iz günlüğü, HUD'ın ve web panelinin sanal ekranda açılması.
+Denendi (otomatik testler, 1049): yönlendirici, planlayıcı, güvenlik/onay kuralları, araştırma ve prompt yazma akışı, iş sonu kontrolü, döngü algılama, iz günlüğü, HUD'ın ve web panelinin sanal ekranda açılması.
 **Denenmedi:** gerçek Windows, gerçek mikrofon/ses modeli, gerçek Edge/Chrome penceresi, gerçek API anahtarlarıyla model yanıtları, canlı siteler, HUD şeffaflığı.
 Basit işlerde tur sınırı 8, uzun/çok adımlı işlerde 12'dir; aynı (kaydırma/ses dışı) adım üst üste 3 kez denenirse ajan durur.
 
