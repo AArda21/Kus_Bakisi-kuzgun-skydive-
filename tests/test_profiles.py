@@ -77,3 +77,17 @@ async def test_destructive_profile_shortcut_still_asks_confirmation(tmp_path):
     p2, _, disp2 = mk("app.exe", prof)
     await p2.handle_text("hepsini temizle", yes)
     assert disp2.ran == [Command("key", "delete")]
+
+
+async def test_click_profile_with_risky_name_asks_confirmation(tmp_path):
+    (tmp_path / "x.json").write_text(json.dumps({"exe": "app.exe", "commands": {
+        "kaydı kaldır": "click:Sil", "gönderiyi yolla": "click:Gönder", "ödemeyi yap": "click:Öde",
+        "tamamı onayla": "click:Tamam"}}), encoding="utf-8")
+    prof = Profiles(tmp_path, builtin=False)
+    for phrase in ("kaydı kaldır", "gönderiyi yolla", "ödemeyi yap"):
+        p, _, disp = mk("app.exe", prof)
+        r = await p.handle_text(phrase, no)
+        assert disp.ran == [] and r.status == "declined", phrase
+    p, _, disp = mk("app.exe", prof)
+    await p.handle_text("tamamı onayla", no)                 # zararsız ad: onay gerekmez
+    assert disp.ran == [Command("click_name", "Tamam")]

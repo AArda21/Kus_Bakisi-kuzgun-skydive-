@@ -1,5 +1,16 @@
 # REVIEW (kontrolcü yazar; en yeni hüküm en üstte)
 
+## 2026-12-21 (gece 7) — Hüküm: KABUL (BACKLOG E: uygulama profilleri), 1 test eksiği
+
+Kanıt: `python3 -m pytest -q` -> **858 passed** (4a82e13, benim çalıştırdığım). safety.py bu committe DEĞİŞMEDİ.
+- Kabuk/program yok: `_action` yalnızca `key:` (-> Command key) ve `click:` (-> click_name) üretiyor, diğer her tür None; değer 60 karakter sınırlı; dizin profilleri 20 KB / 50 girdi sınırlı. `test_directory_profile_and_actions_whitelist` bunu doğruluyor.
+- Güvenlik hattı: profil komutu `cmds`'a konup router komutlarıyla AYNI akıştan (_step/check/onay) geçiyor; `test_destructive_profile_shortcut_still_asks_confirmation` key:delete'in onay istediğini ve reddedilince çalışmadığını kanıtlıyor. `key:` tehlikeli kombinasyonları (alt+f4, win+r, delete, enter) check() ile onaya düşer.
+- Öncelik: profil yalnızca `cmds is None` (router eşleşmedi ya da `suspicious` ile planlayıcıya bırakıldı) ve salt-okuma değilken bakılıyor; router'ın kendi eşleşmesi korunuyor. Yan etki: router'da zaten global "kaydet"=ctrl+s olduğundan profildeki "kaydet" erişilmez (zararsız). Test: eşleşmeyen uygulamada planlayıcıya düşüyor.
+- Bozuk dosya: JSON/anahtar/tür hataları ve büyük dosya sessizce atlanıyor (test_broken_and_oversized_files_ignored).
+- TEST EKSİĞİ: `click:` profili için riskli ad (Sil/Gönder/Öde) onayı TESTLİ DEĞİL. Kod yolu doğru (click_name -> check -> is_risky_name -> confirm) ama kanıt yok; E2'de 1 test: profil `click:Sil` -> confirm çağrılır, reddedilince tıklama yok.
+- Notlar: kullanıcı-yazılabilir profil dizini (yerel) ve sınırlı eylem kümesi nedeniyle risk düşük; gerçek Windows'ta ön plan exe adı denenmedi (DONE yazıyor). Profil tek `exe` adına bağlı, uzantısız/farklı büyük-küçük harf küçük harfe çevriliyor.
+SKYDIVE SEVİYESİ: DUR YAZILMADI.
+
 ## 2026-12-21 (gece 6) — Hüküm: KABUL (BACKLOG D: hata sınıflandırma, yerel kurtarma, UAC engeli), 3 not
 
 Kanıt: `python3 -m pytest -q` -> **850 passed** (0612e94, benim çalıştırdığım). Commit yalnızca yeni dosya (recovery.py, test_recovery.py) + pipeline.py'ye 22 ekleme; mevcut hiçbir test ve safety.py değişmedi.
