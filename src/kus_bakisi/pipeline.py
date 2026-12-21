@@ -5,6 +5,7 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Literal
 
+from .context import CLOSE, REOPEN, REPEAT, ContextMemory, resolve as resolve_context
 from .recovery import BLOCKING, MESSAGES as RECOVERY_MESSAGES, classify, recovery_for, security_dialog_open
 from .verify import expectation, met
 from .summary import GENERIC as GENERIC_MESSAGES, summarize
@@ -23,6 +24,7 @@ Confirm = Callable[[str], Awaitable[bool]]
 NO_MODEL_MSG = "Model şu an yok, yalnızca basit komutlar çalışır"
 MAX_ROUNDS = 8
 MAX_ROUNDS_COMPLEX = 12
+REPEAT_PHRASES = CLOSE | REOPEN | REPEAT
 MAX_RECOVERIES = 3     # bir istekte toplam yerel kurtarma sınırı (adım sınırını yemesin)
 _CONNECTORS = {"sonra", "ardından", "ardindan", "ve", "sonrasında", "ayrıca", "ondan", "bitince"}
 
@@ -112,6 +114,7 @@ class Pipeline:
         self.projects, self.relay_fn, self.researcher = projects, relay_fn, researcher
         self.trace = trace
         self.profiles = profiles
+        self.ctx = ContextMemory()
         self.timers: dict[int, asyncio.Task] = {}
         self._timer_seq = 0
         self._in_workflow = False
@@ -208,6 +211,8 @@ class Pipeline:
             status = outcome
         else:
             status = "failed"
+        if status == "ok" and steps and normalize(text) not in REPEAT_PHRASES:
+            self.ctx.set_last_turn([c for c, _ in steps])
         if message in GENERIC_MESSAGES and status in ("ok", "failed"):
             message = summarize(status, message, steps, action_name)   # açıklayıcı not varsa onu bozma
         self._emit("idle", message)
@@ -251,6 +256,18 @@ class Pipeline:
             handled = await self._research_flow(text, confirm, steps, notes)
             if handled is not None:
                 return "router", handled
+        if not self._read_only:
+            ref = resolve_context(text, self.ctx)
+            if isinstance(ref, str):
+                notes.append(ref)
+                return "none", "failed"
+            if ref:
+                source, outcome = "router", "ok"
+                for c in ref:
+                    outcome = await self._step(c, confirm, steps, notes)
+                    if outcome != "ok":
+                        break
+                return source, outcome
         cmds = self.router(text)
         if cmds and not self._read_only and rs.suspicious(cmds) and self.planner is not None:
             cmds = None   # karışık cümleyi arama/ad sanmış olabilir: planlayıcı anlasın
@@ -435,6 +452,8 @@ class Pipeline:
             except Exception:
                 res = StepResult(False, "işlem sonucu alınamadı")
         steps.append((cmd, res))
+        if res.ok:
+            self.ctx.note(cmd)
         if self.trace is not None:
             self.trace.add("step", cmd.verb, cmd.arg, "ok" if res.ok else "failed")
         if res.abort:
