@@ -1,5 +1,24 @@
 # REVIEW (kontrolcü yazar; en yeni hüküm en üstte)
 
+## 2026-12-21 (gece 9) — Hüküm: KABUL (F2 + G README)
+
+Kanıt: `python3 -m pytest -q` -> **867 passed** (e62f982, benim çalıştırdığım). Kaynak değişikliği yalnızca context.py (+test); safety.py değişmedi.
+- F2: `_repeatable` token'lı/gizli `open` adresini ve ctrl+v, shift+insert, ctrl+shift+v, win+v tuşlarını tekrar listesine almıyor; `test_last_turn_skips_token_urls_and_paste_keys` hem reddi hem zararsız `open https://x.com/` kabulünü kanıtlıyor. DONE'daki önceki yanlış iddia düzelmiş.
+- G README iddiaları koda/teste karşı: bağlam (RAM, son 5, token'lı adres yok, kapatma onaylı) = context.py + testler; özet (TTS bağlı DEĞİL) = summary.py, sesli okuma kodda yok; doğrulama "uygulama açma ve pencere odaklama; web adresi açmada doğrulama yok" = verify.py yorumu ve `expectation` (open için beklenti bilinçli kaldırılmış); kurtarma (yalnız bekle/kaydır, UAC'de durur) = recovery.py; kontrol seçimi (belirsizde tıklamaz, sesle seçme yok) = controls.py + B2 açık olarak yazılmış; profiller (key/click, dizin yolu) = profiles.py; tur sınırı 8/12 ve 3 kez tekrarda durma = pipeline.py; 867 test sayısı = çalıştırdığım sayı. Abartı bulunamadı; "denenmedi" listesi dürüst (gerçek Windows, mikrofon/ses modeli, Edge/Chrome penceresi, gerçek anahtarla model, canlı siteler, HUD şeffaflığı).
+
+### SKYDIVE SEVİYESİ: DUR
+
+Gerekçe: CHECKLIST'te gerçek makine gerektirmeyen tüm maddeler kanıtlı [x] (HUD tasarımı, agent döngüsü, araştırma+prompt, anlama, güvenlik, iş sonu özeti, README). Kalan iki madde bu ortamda kanıtlanamaz ve "KULLANICI SABAH DENER" olarak DUR dışı bırakıldı (gece 8 kararı).
+GERÇEK MAKİNEDE DENENMEYENLER (sabah kullanıcı denemeli; "çalışıyor" DEMİYORUZ):
+1. HUD'ın Windows'ta çizimi: şeffaflık (-transparentcolor), sürükleme, yazı kutusu, DUR/Esc, ONAYLA/REDDET.
+2. Gerçek mikrofon + seda ses modeli + F9/uyandırma ve tanıma doğruluğu.
+3. Gerçek model anahtarlarıyla planlayıcı/araştırma/prompt yazma; canlı internet araştırması.
+4. Gerçek Chrome/Edge köprüsü ve web paneli penceresi; sekme/pencere durumunun doğrulama için gerçek verisi.
+5. UIA (pywinauto) yolu: aday toplama (`resolve`), ön plan exe adı (profiller), UAC/güvenlik penceresi başlıkla tespiti, `window_close`.
+6. Ekran görme modunun (görsel model) "şuna tıkla" kabiliyeti.
+Bilinen eksikler (yapılmadı, kod/README'de belirtilmiş): UIA Invoke/Toggle deseni ve sesle seçim (B2), sesli geri bildirim TTS ve earcon (H), serbest cümle içinde "onu" çözümü.
+Sabah kullanıcı denemesinde çıkan hatalar yeni BACKLOG işi olur; döngü o zaman yeniden başlatılır.
+
 ## 2026-12-21 (gece 8) — Hüküm: KABUL (BACKLOG F: bağlam çözümü) + 1 DÜZELT (F2) + DUR ŞARTI KARARI
 
 Kanıt: `python3 -m pytest -q` -> **866 passed** (c141339; 859 eski + 7 yeni, yani eski testler bozulmadı). safety.py değişmedi.

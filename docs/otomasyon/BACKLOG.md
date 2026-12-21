@@ -1,4 +1,5 @@
 # BACKLOG (kontrolcü yönetir; en üstteki iş SIRADAKİ iştir)
+> DURUM: SKYDIVE SEVİYESİ: DUR (REVIEW gece 9). Aşağıdakiler isteğe bağlı sonraki turlar; sabah kullanıcı denemesinden gelen hatalar bunların önüne geçer.
 > KULLANICI KARARI: arayüz Skydive tarzı yüzen HUD (hud.py varsayılan). Sohbet paneli değil. Hiçbir iş panel gerektirmez; her şey HUD'a tek satır durum/cevap yazar.
 Biten (C2, D2, E2 dahil): F (bağlam, c141339), A (iş sonu özeti), B kısmen (aday puanlama), C (adım doğrulama), D (hata sınıflandırma/UAC), E (uygulama profilleri, 4a82e13), eski 1,2,3,4,5,7 (ui, HUD görseli, test_anlama, tur sınırı, verify taşıma, --kontrol). Her iş tek oturumluk; bitince DONE.md'ye "ne, hangi test, ne denenmedi" yaz (yalnızca gerçekten bağlanmış/çalışanı yaz), commit et.
 
