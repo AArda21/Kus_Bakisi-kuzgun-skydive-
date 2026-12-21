@@ -68,6 +68,8 @@ def parse_line(line: str) -> Command | None:
             return None
         secs = max(0.0, min(float(MAX_WAIT), secs))
         return Command("wait", str(int(secs)) if secs == int(secs) else str(secs))
+    if verb == "volume" and arg.lower() in {"up", "down"}:
+        arg += " 5"            # model sayı yazmadıysa makul bir adım
     if not arg or (verb == "open" and " " in arg):
         return None
     return Command(verb, arg)

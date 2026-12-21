@@ -38,12 +38,18 @@ MAX_RECOVERIES = 3     # bir istekte toplam yerel kurtarma sınırı (adım sın
 _CONNECTORS = {"sonra", "ardından", "ardindan", "ve", "sonrasında", "ayrıca", "ondan", "bitince"}
 
 
+def _deeds(steps) -> int:
+    return sum(r.ok and c.verb not in OBSERVE_VERBS for c, r in steps)
+
+
 def rounds_for(text: str) -> int:
     """Basit işte hız (8 tur); uzun/çok adımlı işte daha çok tur (en çok 12, sabit üst sınır)."""
     toks = normalize(text).split()
     return MAX_ROUNDS_COMPLEX if len(toks) >= 12 or sum(t in _CONNECTORS for t in toks) >= 2 else MAX_ROUNDS
 
 MAX_STEPS = 20
+OBSERVE_VERBS = frozenset({"list_controls", "read", "wait", "selection", "look"})
+FORMAT_VERBS = frozenset({"volume", "tab", "zoom", "yt", "nav", "media", "wheel"})      # ret nedeni yalnızca biçim olabilen fiiller
 MAX_CALLS = 10      # istek başına plan + kontrol + görsel çağrısı (ücretsiz dakika sınırı)
 MAX_TIMERS = 10
 MAX_LOOK_STEPS = 8
@@ -748,6 +754,7 @@ class Pipeline:
         verified = False
         ambiguous = 0
         bad_lines = 0
+        missing_note, deeds_then = "", 0
         if not self._read_only and not history and _LOOK_FIRST.search(tr_lower(text)):
             # "ekranıma bak…": öğe listesi ilk istekle birlikte gitsin (bir model çağrısı kazanılır)
             first = Command("list_controls")
@@ -777,11 +784,19 @@ class Pipeline:
                     if cmd.verb != "done" and self._uac_open():
                         notes.append(RECOVERY_MESSAGES["dialog"])   # UAC/güvenlik penceresine asla dokunma
                         return "failed"
+                    if cmd.verb in FORMAT_VERBS and check(cmd).action == "deny":
+                        bad_lines += 1               # yalnızca biçim hatası ("volume azalt"): güvenlik reddi değil
+                        if bad_lines >= 2:
+                            notes.append("Model anlaşılmayan bir adım yazdı, iş yarım kaldı.")
+                            return "failed"
+                        failure = f"geçersiz biçim: {format_command(cmd)!r} ({check(cmd).reason})"
+                        restart = "format"
+                        break
                     if verified and cmd.verb in {"type", "type_native", "notepad_write"} and any(c == cmd and r.ok for c, r in steps):
                         history.append((cmd, "Bu metin zaten yazıldı, yeniden yazılmadı."))
                         continue
                     outcome = await self._step(cmd, confirm, steps, notes)
-                    if outcome == "done" and cmd.verb == "done" and not verified and not self._read_only and steps:
+                    if outcome == "done" and cmd.verb == "done" and not self._read_only and steps:
                         break   # bitti denildi: aşağıda ekrandan kontrol edilecek
                     if outcome == "done" and cmd.verb == "look" and not self._read_only:
                         history.append((cmd, ""))
@@ -806,8 +821,6 @@ class Pipeline:
                     if outcome == "failed" and cmd.verb in {"done", "look"}:
                         return "failed"   # ekran turu başarısızsa aynı işi yeniden planlayıp tekrar döndürme
                     res = steps[-1][1]
-                    if cmd.verb != "done":
-                        self._progress.step(outcome == "ok")
                     if outcome == "failed":
                         cls = classify(res.detail)
                         if cls in BLOCKING:
@@ -825,6 +838,10 @@ class Pipeline:
                             if outcome not in ("ok", "failed"):
                                 return outcome
                             res = steps[-1][1]
+                    if cmd.verb in OBSERVE_VERBS:
+                        self._progress.look()
+                    elif cmd.verb != "done":
+                        self._progress.step(outcome == "ok")
                     if outcome == "failed":
                         restart = f"{format_command(cmd)}: {res.detail}"
                         notes.pop()
@@ -874,16 +891,23 @@ class Pipeline:
                     except (AllProvidersFailed, ProviderError):
                         missing = None
                     if missing:
+                        missing_note = "Tam bitiremedim, kalan: " + ("(gizlendi)" if secret_reason(missing) else missing[:100])
+                        deeds_then = _deeds(steps)
                         failure = f"Kontrol: iş tamamlanmamış — {missing}"
                         continue
                 if not self._read_only and steps and all(c.verb in {"list_controls", "read", "wait", "selection"} for c, _ in steps):
                     notes.append("Ekrana baktım ama yapılacak adımı bulamadım. Düğmenin ya da kutunun adını söyler misin?")
+                    return "failed"
+                if missing_note and _deeds(steps) == deeds_then:
+                    notes.append(missing_note)       # kontrol eksik dedi, model yeni bir şey yapmadan "bitti" yazdı
                     return "failed"
                 left = self._progress.summary() if not self._read_only and not getattr(self.planner, "verify_ran", False) else ""
                 if left:                    # kontrol edecek model yok ve işaretlere göre parça eksik: "Yaptım" deme
                     notes.append(left)
                     return "failed"
                 return "done" if not self._read_only and steps and received and verified else "ok"
+            if restart == "format":
+                continue
             if restart == "observe":
                 failure = None
                 continue

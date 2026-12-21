@@ -25,7 +25,8 @@ def test_split(s, parts):
 
 
 @pytest.mark.parametrize("s", ["yaz ali kapıyı aç, ayşe eve git", "aynen yaz kapıyı aç ve çık", 'yaz "kapıyı aç, git"', "giriş yap düğmesine tıkla",
-                               "ara butonuna tıkla", "google'da kapı nasıl açılır diye ara", "google aç"])
+                               "ara butonuna tıkla", "google'da kapı nasıl açılır diye ara", "google aç", "ekrandaki kapat düğmesine bas", "sağdaki oynat butonuna tıkla",
+                               "en iyi yaz tatili yerlerini ara", "arama kutusuna yaz barış manço sonra ara"])
 def test_not_split_when_unsure(s):
     assert split_parts(s) == [s]
 
@@ -33,17 +34,21 @@ def test_not_split_when_unsure(s):
 @pytest.mark.parametrize("s,want", [
     ("mesaj kutusuna selam yaz ama gönderme", {"gönder"}), ("sekmeyi kapatma sadece videoyu durdur", {"kapat"}),
     ("sesi kapatma sadece videoyu durdur", {"sesi kapat"}), ("youtube'u kapatma chrome'u kapat", set()),
-    ("gönderme düğmesine tıkla", set()), ("yaz sakın gönderme", set()), ("belgeyi düzelt ama kaydetme", {"kaydet"})])
+    ("gönderme düğmesine tıkla", set()), ("yaz sakın gönderme", set()), ("belgeyi düzelt ama kaydetme", {"kaydet"}),
+    ("sekmeyi kapatma ama reklamı kapatıp devam et", set()), ("dosya gönderme ve alma sayfasını aç", set()), ("maili yollama", {"gönder"}),
+    ("sepete ekle ama satın alma", {"satın al"}), ("selam yaz gönderme önce bana göster", {"gönder"}), ("bilet alma sayfasını aç", set())])
 def test_bans(s, want):
     assert bans(s) == want
 
 
 def test_banned_commands():
     g, k, v = frozenset({"gönder"}), frozenset({"kapat"}), frozenset({"sesi kapat"})
-    for c in (C("click_name", "Gönder"), C("click", "Send"), C("key", "enter"), C("submit_search")):
+    for c in (C("click_name", "Gönder"), C("click", "Send"), C("key", "enter"), C("click_name", "Yolla"), C("click_name", "İlet"), C("ask", "claude x")):
         assert banned(c, g)
     assert not banned(C("type_native", "gönder"), g) and not banned(C("click_name", "Ara"), g)
-    assert banned(C("close_tab"), k) and banned(C("window_close"), k) and not banned(C("media", "pause"), v) and banned(C("media", "mute"), v)
+    assert banned(C("close_tab"), k) and banned(C("window_close"), k) and not banned(C("media", "pause"), v) and banned(C("media", "mute"), v) and banned(C("click_name", "Sesi kapat"), v)
+    assert not banned(C("submit_search"), g) and not banned(C("click_name", "İletişim"), g)
+    assert not banned(C("click_name", "Geçmişi silme"), frozenset({"sil"}))
 
 
 async def test_ban_is_enforced_without_even_asking(tmp_path):
@@ -145,3 +150,30 @@ async def test_step_between_typing_and_enter_needs_confirmation(tmp_path):
     _, disp, p = run(tmp_path, ["type_native kedi\nwait 0\nsubmit_search\ndone"])
     r = await p.handle_text("şuradaki arama yerine kedi yaz da ara", confirm)
     assert asked and r.status == "declined" and C("submit_search") not in disp.ran
+
+
+LONG = "youtube'u bana aç sonra güzelce barış manço ara ilk videoya tıkla"
+
+
+async def test_done_without_doing_the_missing_part_is_not_success(tmp_path):
+    _, disp, p = run(tmp_path, ["open https://www.youtube.com\ndone", "EKSİK 3: ilk videoya tıklanmadı", "done"])
+    r = await p.handle_text(LONG, yes)
+    assert r.status == "failed" and "ilk videoya tıklanmadı" in r.message and "Yaptım" not in r.message
+    _, disp, p = run(tmp_path, ["open https://www.youtube.com\ndone", "EKSİK 3: ilk videoya tıklanmadı", "click_nth 1\ndone"])
+    assert (await p.handle_text(LONG, yes)).status == "ok"
+
+
+async def test_format_mistake_is_corrected_not_fatal(tmp_path):
+    ch, disp, p = run(tmp_path, ["volume azalt\ndone", "volume down\ndone", "TAMAM"])
+    r = await p.handle_text(LONG, yes)
+    assert r.status == "ok" and disp.ran == [C("volume", "down 5")] and "geçersiz biçim" in ch.users[1]
+    _, disp, p = run(tmp_path, ["type_native parolam 1234\ndone", "done"])       # gerçek güvenlik reddi yine bitirir
+    assert (await p.handle_text(LONG, yes)).status == "denied" and disp.ran == []
+
+
+def test_looking_alone_does_not_finish_a_part():
+    pr = Progress(["ekrana bak", "ara düğmesine tıkla"])
+    for n in (1, 2):
+        pr.mark(n)
+        pr.look()
+    assert pr.summary() == "1/2 yapıldı, kalan: ara düğmesine tıkla."

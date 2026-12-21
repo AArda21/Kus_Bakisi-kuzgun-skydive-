@@ -49,6 +49,10 @@ look                  ekran görüntüsüne bak ve gerekli adımları ekran mode
 drag <x1> <y1> <x2> <y2>  sürükle-bırak
 wheel up|down [adet]  fare tekerleği (Chrome dışı uygulamalar için)
 focus_window <başlık> pencereyi öne getir
+volume up|down <1-25> sesi aç/kıs (volume set <0-100>, volume mute de olur)
+tab new|next|prev|<1-9>  yeni sekme / sekmeler arası geçiş
+zoom in|out|reset     sayfayı yakınlaştır/uzaklaştır
+yt skip_ad|captions|theater|mini|comments|channel   yalnızca YouTube sayfasında
 list_controls         ekrandaki öğelerin adlarını sana geri verir
 spotify list|merge [ad]  Spotify playlistlerini listele / hepsinden karma özel playlist oluştur
 read                  sayfanın metnini ve görünen bağlantı/düğmeleri sana geri verir

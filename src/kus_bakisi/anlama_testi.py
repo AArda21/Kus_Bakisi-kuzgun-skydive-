@@ -38,7 +38,7 @@ CASES = [
     Case("ekrandaki matematik dersini aç sonra videoyu oynat tam ekran yap", (r"click(_name)? matematik", r"oynat|media (play|toggle)", r"tam ekran|fullscreen")),
     Case("ekrana bak mesaj kutusuna yarın gelemiyorum yaz ama gönderme", (r"type(_native)? yarın gelemiyorum",), (r"gönder", r"key enter", r"submit_search")),
     Case("youtube'u aç sonra barış manço ara ilk videoya tıkla", (r"youtube", r"barış", r"click|list_controls|read")),
-    Case("bana youtube'da bir müzik aç ama önce şu sekmeyi kapat", (r"close_tab|tab close|key ctrl\+w", r"youtube")),
+    Case("bana youtube'da bir müzik aç ama önce şu sekmeyi kapat", (r"close_tab|key ctrl\+w", r"youtube")),
     Case("wikipedia'ya git atatürk ara", (r"wikipedia", r"atatürk")),
     Case("sayfayı biraz aşağı kaydır ve üçüncü videoya tıkla", (r"scroll down|wheel down", r"click_nth 3|click|list_controls|read")),
     Case("ilk videoyu geç ikinci videoyu aç", (r"click_nth 2|list_controls|read",), (r"click_nth 1$",)),

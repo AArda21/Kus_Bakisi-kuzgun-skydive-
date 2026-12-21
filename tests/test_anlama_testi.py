@@ -50,7 +50,7 @@ def test_fair_to_equivalent_plans():
         ("iletişim", "click_name İletişim|done"), ("giriş yap", "click_name GİRİŞ YAP|done"),
         ("barış manço ara", "open https://www.youtube.com/results?search_query=Barış+Manço|click_nth 1|done"),
         ("trendyol", "open https://www.trendyol.com/sr?q=siyah%20spor%20ayakkabı|done"),
-        ("şu sekmeyi kapat", "key ctrl+w|open https://www.youtube.com"), ("şu sekmeyi kapat", "tab close|open https://youtube.com"),
+        ("şu sekmeyi kapat", "key ctrl+w|open https://www.youtube.com"), ("şu sekmeyi kapat", "close_tab|open https://youtube.com"),
         ("geri git", "nav back|key ctrl+r"), ("wikipedia", "open https://tr.wikipedia.org/wiki/Atatürk|done")]:
         assert grade(by(part), cmds(plan)) is None, plan
     assert grade(by("wikipedia"), cmds("open https://www.wikipedia.org|done")) == "eksik adım"

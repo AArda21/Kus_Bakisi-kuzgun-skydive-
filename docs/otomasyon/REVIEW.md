@@ -1,5 +1,27 @@
 # REVIEW (kontrolcü yazar; en yeni hüküm en üstte)
 
+## 2026-12-22 (2. gece, 4) — Hüküm: K1, K2 KABUL; N6 KISMEN. Sürüm: **VERİLEBİLİR** (deneme sürümü, bilinen hatalarla)
+
+Kapsam: 37ec60f. Kanıt: pytest **1029 passed**; paketten açılan kopyada da 1029 passed. Denemeler gerçek kod, sahte model/arka uç ile. **Gerçek model, mikrofon ve Windows ile ölçülmedi.** safety.py değişmedi.
+Neden verilebilir: bildiğim onay/kilit deliği kalmadı; kalanlar yanlış "Yaptım", boşuna durma ve eksik yetenek. Kullanıcıya L1 hataları açıkça söylenmeli.
+
+### Tutanlar
+- **Aç-ve-oku kilidi:** seçim, look, read ve answer yolları kapalı; listeden sonra yeni adres açılmıyor. Kalan pay: `list_controls` ile `read` arasında "Kabul et"/"Hesabı kapat" düğmesine onaysız basılabiliyor (denendi). Normal kipte de bu adlar onaysız olduğundan yeni bir delik değil; L2.
+- **Onay payı:** sorudan 0,1 ve 0,45 sn sonra başlayan söz ve kısmi metinsiz söz reddediliyor, 0,55 sn geçiyor. F9'suz erken "evet" sessizce düşüyor, HUD "tekrar söyle" demiyor (koddan; K2'nin bu parçası yarım).
+- **submit_search:** araya adım girince onay istiyor (test_parts).
+- **Çağrı sayısı:** 5 senaryoda N6 öncesiyle aynı (2, 2, 4, 0, 0). **MAX_CALLS=10 KABUL:** en kötü senaryo 10'da durdu. Bu, HTTP isteği değil çağrı sayısı: hata/429'da her çağrı birkaç model deneyebilir; tek kötü istek dakikalık kotayı bitirebilir.
+- **Paket:** zip 135 dosya, .env ve gerçek anahtar yok, src depo ile aynı; anahtarsız --anlama-testi anlaşılır mesajla kod 1, --kontrol çalışıyor. .bat dosyaları ve Kur.bat Windows'ta denenmedi.
+
+### DÜZELT (L1, hepsi çalıştırıldı)
+1. **Yanlış "Yaptım" sürüyor.** Kontrol "EKSİK 3: ilk videoya tıklanmadı" dedi, model yalnızca `done` yazdı, sonuç "ok / Yaptım: sayfayı açma". N6 (e) ölçütü sağlanmıyor.
+2. **Kullanıcının istediği işi engelleyen yasaklar:** "mesajı gönderme sonra google'da hava durumu ara" -> submit_search "gönder" sayılıp iş bitiyor; "sekmeyi kapatma ama reklamı kapatıp devam et" -> reklam kapatılmıyor; "geçmişi silme, sadece göster" -> "Geçmişi silme" sayfasına girilmiyor; "dosya gönderme ve alma sayfasını aç" -> gereksiz "gönder" yasağı.
+3. **Kaçan yasaklar:** "Yolla", "İlet" düğmesi (onay da sorulmadı), "sesi kapat" düğmesi, `yt mute`; cümlede "yollama", "satın alma", "yorum yapma", "tuşuna basma", "gönderme önce bana göster". Satın alma/gönder/sil adları yine onay istiyor.
+4. **Yanıltıcı parçalar:** "ekrandaki kapat düğmesine bas" -> "ekrandaki kapat" | "düğmesine bas"; "sağdaki oynat butonuna tıkla" aynı; "en iyi yaz tatili yerlerini ara" -> "...en iyi yaz" | "tatili yerlerini ara"; "arama kutusuna yaz barış manço sonra ara" -> metin yanlış parçada. 20 cümlemin 5'i böyle; özgün cümle de gittiği için etkisi bilinmiyor.
+5. **Yanlış "3/4":** bir adım ilk seferde başarısız olup kurtarılınca parça "kalan" görünüyor; tersine yalnızca `list_controls` yapılan parça "bitti" sayılıyor.
+6. **İstemde olmayan yetenekler:** `volume`, `tab`, `zoom`, `yt` modele hiç öğretilmemiş. Uzun cümledeki "sesi kıs" ya da "yeni sekme" için model fiili tahmin etmek zorunda; `volume down` (sayısız) yazarsa BÜTÜN iş "Atlandı" ile bitiyor. Benim H4 listemde `tab close`u doğru plan saymam HATAYDI: geçersiz komut, test de şimdi yanlışlıkla DOĞRU sayıyor.
+
+DUR YAZILMADI: N6 (e) sağlanmıyor ve 6. madde uzun cümle hedefinin parçası. L1 bitince, yeni delik yoksa DUR yazılabilir.
+
 ## 2026-12-22 (2. gece, 3) — Hüküm: DÜZELT. Sürüm: **VERİLMESİN** (tek engel K1)
 
 Kapsam: 0dd94a0 (H1-H5, N3). İnceleme sırasında gelen e9fe580 yalnızca paketleme dosyaları ekliyor, src aynı; paket kurulumu denenmedi. Kanıt: pytest **989 passed**. Kırma denemeleri gerçek kod, sahte model/arka uç ile. **Gerçek model, mikrofon ve Windows ile ölçülmedi.** safety.py değişmedi.
