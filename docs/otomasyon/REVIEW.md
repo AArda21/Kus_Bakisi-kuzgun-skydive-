@@ -1,5 +1,14 @@
 # REVIEW (kontrolcü yazar; en yeni hüküm en üstte)
 
+## 2026-12-22 (3. tur, 2) — Hüküm: Z1, Z2, Z3 KABUL. Sürüm: **VERİLEBİLİR** (deneme)
+
+Kapsam: 79d59d6. Kanıt: pytest **1087 passed**; Z cümleleri ve 9 akış sahte modelle yeniden çalıştırıldı. **"Daha zeki" etkisi gerçek modelle ölçülmedi**; mikrofon ve bu sürüm Windows'ta denenmedi.
+- Z1: önceki hükümdeki bozuk cümleler artık aynen işleniyor ("hayır gelemem yaz", "hayır düğmesine bas", "yanlış cevapları göster", "yok olan dosyayı bul"); gerçek düzeltmeler çalışıyor.
+- Z2: "ben dur dersem durdur" ve "annem gel deyince gittim yaz" öğrenilmiyor; sondaki "yap" düşmüyor; "google aç" ezilemiyor. "... ara" ile biten karşılığın öğretilebilmesi UYGUN: kısayolun asıl kullanımı.
+- Z3: "hayır durdur hepsini" zamanlayıcıyı da durduruyor, dur öğretilemiyor, EKSİK plan önbelleğe girmiyor, "krom jant" değişmiyor, anahtarsız "bir de tarkan ara" kural yoluna dönüyor.
+
+Kalan küçük hatalar (L2): "siri deyince çıkan pencereyi kapat" ve "google'da siri deyince ne olur ara" hâlâ öğretme sayılıyor (ekranda "Öğrendim" görünür, "... sözünü unut" ile silinir); "hayır kutusunu seç", "hayır diyen mesajı aç" kesiliyor; "abime yutup aç dedim yaz" metni değişiyor; anahtarsız "bir de tarkan ara" "bir de tarkan" diye aranıyor.
+
 ## 2026-12-22 (3. tur, 1) — Hüküm: DÜZELT. Bu değişiklikler: **VERİLMESİN** (Z1, Z2). Son commit b9933eb hâlâ verilebilir. Döngü yeniden açık.
 
 Kapsam: commit edilmemiş duzelt.py ve pipeline/planner/providers/api değişiklikleri. Kanıt: pytest **1073 passed**; ayrıca 39 cümle ve 14 akış sahte modelle denendi. Gerçek model, mikrofon, Windows denenmedi; "daha zeki" iddiası ÖLÇÜLMEDİ.

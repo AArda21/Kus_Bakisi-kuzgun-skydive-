@@ -1,5 +1,5 @@
 # Skydive seviyesi kontrol listesi (kontrolcü günceller, [x] = kabul, yalnızca KANITLI)
-Son güncelleme: 22 Aralık. b9933eb verilebilir (1049 test). Çalışma ağacındaki "daha zeki" turu (1073 test) VERİLMESİN: Z1, Z2.
+Son güncelleme: 22 Aralık, 79d59d6, 1087 test yeşil. Sürüm: VERİLEBİLİR (deneme). Gerçek modelle anlama ölçülmedi.
 
 ## Uzun cümle anlama (DUR şartı; hepsi testli olmalı)
 - [x] Kullanıcının cümlesi bağlaçsız/virgülsüz de modele gider, cümle ekrana yazılmaz — test_uzun_cumle + kontrolcünün 30 yeni cümlesinde 29 (kalan 1: N3)
