@@ -50,6 +50,11 @@ CASES = [
     Case("trendyol'a gir siyah spor ayakkabı ara", (r"trendyol", r"siyah|list_controls|read")),
     Case("bir geri git sonra sayfayı yenile", (r"nav back|key alt\+left", r"nav reload|key f5|key ctrl\+r")),
     Case("yeni sekmede haberleri aç sonra en alta in", (r"haber|hurriyet|ntv|trt|sozcu|milliyet|cnnturk|sabah", r"nav bottom|scroll down|key end|list_controls|read")),
+    Case("bana youtubedan tarkan aç yok pardon barış manço aç", (r"barış",), (r"tarkan",)),
+    Case("şu sekmeyi kapatma da yenisinde trendyolda siyah ayakkabı bak", (r"trendyol",), (r"close_tab", r"ctrl\+w")),
+    Case("google'a girmeden önce not defterini aç", (r"launch notepad", r"google")),
+    Case("ekrandaki haberlere değil iletişime tıkla", (r"click(_name)? iletişim",), (r"click(_name)? haberler",)),
+    Case("ses çok yüksek biraz kıs sonra videoyu devam ettir", (r"volume down", r"media (play|toggle)")),
     Case("ekrandaki kedi videoları derlemesini aç", (r"click(_name)? kedi",)),
 ]
 

@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import re
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Literal
 
 from .executors.controls import choices
 from .parts import Progress, banned, bans, split_parts
+from .duzelt import Learned, fix_heard, parse_correction, parse_teach
 from .context import CLOSE, REOPEN, REPEAT, ContextMemory, resolve as resolve_context
 from .understanding import misread
 from .recovery import BLOCKING, MESSAGES as RECOVERY_MESSAGES, classify, recovery_for, security_dialog_open
@@ -33,6 +35,7 @@ CHOICE_SECONDS = 30.0
 _CHOICE_WORDS = {w: i for i, ws in enumerate((("bir", "birinci", "birincisi", "ilki", "1"), ("iki", "ikinci", "ikincisi", "2"),
                                               ("üç", "üçüncü", "üçüncüsü", "3"), ("dört", "dördüncü", "dördüncüsü", "4"),
                                               ("beş", "beşinci", "beşincisi", "5"))) for w in ws}
+_FOLLOW = re.compile(r"\b(?:bir de|birde|bi de|orada|orda|oradan|ordan|oraya|onu|onun|onları|bunu|şunu|aynısını|aynı şeyi|öbürü\w*|öteki\w*|diğeri\w*|bir daha|tekrar|yine)\b")
 REPEAT_PHRASES = CLOSE | REOPEN | REPEAT
 MAX_RECOVERIES = 3     # bir istekte toplam yerel kurtarma sınırı (adım sınırını yemesin)
 _CONNECTORS = {"sonra", "ardından", "ardindan", "ve", "sonrasında", "ayrıca", "ondan", "bitince"}
@@ -120,7 +123,7 @@ class RunReport:
 
 class Pipeline:
     def __init__(self, router, planner, dispatcher, watcher, on_event: Callable[[str, str], None] | None = None,
-                 vision=None, screenshot_fn=None, sleep=asyncio.sleep, workflows=None, notes=None, projects=None, relay_fn=None, researcher=None, trace=None, profiles=None):
+                 vision=None, screenshot_fn=None, sleep=asyncio.sleep, workflows=None, notes=None, projects=None, relay_fn=None, researcher=None, trace=None, profiles=None, learned=None):
         self.router, self.planner, self.dispatcher, self.watcher = router, planner, dispatcher, watcher
         self.vision, self.screenshot_fn = vision, screenshot_fn
         self._on_event = on_event
@@ -131,6 +134,9 @@ class Pipeline:
         self.trace = trace
         self.profiles = profiles
         self.ctx = ContextMemory()
+        self.learned = learned if learned is not None else Learned(None)
+        self.recent: deque[tuple[str, str, str, str]] = deque(maxlen=3)     # yalnızca RAM
+        self._corrected: tuple[str, str] | None = None
         self._choice: tuple[str, list[str], float] | None = None
         self._choice_seen = ("", None)
         self._open_and_read = self._page_read = self._listed = False
@@ -184,6 +190,21 @@ class Pipeline:
         if reason:
             self._emit("idle", reason)
             return RunReport(message=reason, status="denied")
+        said = text
+        if self._active is None and not read_only and not self._in_workflow:
+            answer = self._teaching(text)
+            if answer:
+                self._emit("idle", answer)
+                return RunReport(message=answer, status="ok")
+            text = self._interpret(text)
+            if is_stop_word(text):                 # "hayır durdur hepsini": zamanlayıcılar dahil gerçekten durdur
+                self.stop()
+                self._emit("idle", "Durduruldu")
+                return RunReport(source="none", stopped=True, message="Durduruldu", status="stopped")
+            reason = secret_reason(text)
+            if reason:
+                self._emit("idle", reason)
+                return RunReport(message=reason, status="denied")
         if self._active is not None:
             return RunReport(message="Bir işlem sürüyor. Önce dur diyebilirsiniz.", status="busy")
         self._stop.clear()
@@ -233,12 +254,54 @@ class Pipeline:
             status = outcome
         else:
             status = "failed"
+        if not read_only and not self._in_workflow:
+            self.recent.append((said, text, " ".join(dict.fromkeys(c.verb for c, _ in steps))[:60], status))
+        if status == "failed":
+            self._forget_plan(text)
         if status == "ok" and steps and normalize(text) not in REPEAT_PHRASES:
             self.ctx.set_last_turn([c for c, _ in steps])
         if message in GENERIC_MESSAGES and status in ("ok", "failed"):
             message = summarize(status, message, steps, action_name)   # açıklayıcı not varsa onu bozma
         self._emit("idle", message)
         return RunReport(steps, source, stopped, message, status)
+
+    def _teaching(self, text: str) -> str:
+        """"X deyince Y yap", "bunu öğren", "X sözünü unut". Cevap metni ya da ''."""
+        t = parse_teach(text)
+        if t is None:
+            return ""
+        kind, said, means = t
+        if kind == "list":
+            return self.learned.listing()
+        if kind == "forget":
+            return self.learned.forget(said)
+        if kind == "learn":
+            if self._corrected is None:
+                return "Neyi öğreneceğimi bilmiyorum. Örnek: \"ders sitesi deyince eba'yı aç\"."
+            said, means = self._corrected
+        return self.learned.teach(said, means)
+
+    def _interpret(self, text: str) -> str:
+        """Öğrenilen karşılık, "hayır, … demek istedim" düzeltmesi ve yanlış duyulan sözcükler."""
+        fixed = parse_correction(text)
+        if fixed and self.recent:
+            wrong = self.recent[-1][0]
+            self._corrected = (wrong, fixed)
+            self._forget_plan(self.recent[-1][1])
+            text = fixed
+        return fix_heard(self.learned.apply(text))
+
+    def _has_model(self) -> bool:
+        return self.planner is not None and bool(getattr(getattr(self.planner, "chain", None), "providers", True))
+
+    def _forget_plan(self, text: str) -> None:
+        """Yanlış ya da eksik çıkan plan bir daha önbellekten kullanılmasın."""
+        cache = getattr(self.planner, "cache", None)
+        if hasattr(cache, "drop"):
+            cache.drop(text)
+
+    def _refers_back(self, text: str) -> bool:
+        return bool(self.recent) and bool(_FOLLOW.search(tr_lower(text)))
 
     async def _workflow(self, wf, text, confirm, steps, notes, force_read_only):
         kind, name, body = wf
@@ -302,6 +365,11 @@ class Pipeline:
         cmds = self.router(text)
         if cmds and not self._read_only and (rs.suspicious(cmds) or misread(text, cmds)) and self.planner is not None:
             cmds = None   # karışık cümleyi arama/ad sanmış olabilir: planlayıcı anlasın
+        back = not self._read_only and self._has_model() and self._refers_back(text)
+        if cmds and back and any(c.verb in {"search", "open"} for c in cmds):
+            cmds = None   # "bir de tarkan ara": nerede arayacağını önceki istek belirler
+        if self.planner is not None:
+            self.planner.recent = "\n".join(f"- {t} ({v or 'adım yok'}; {'oldu' if s == 'ok' else 'olmadı'})" for _, t, v, s in self.recent) if back else ""
         if cmds is None and not self._read_only and self.profiles is not None:
             native = getattr(self.dispatcher, "native", None)
             exe = native.foreground_app() if hasattr(native, "foreground_app") else ""
@@ -754,6 +822,7 @@ class Pipeline:
         verified = False
         ambiguous = 0
         bad_lines = 0
+        shown = ""
         missing_note, deeds_then, unchecked = "", 0, False
         if not self._read_only and not history and _LOOK_FIRST.search(tr_lower(text)):
             # "ekranıma bak…": öğe listesi ilk istekle birlikte gitsin (bir model çağrısı kazanılır)
@@ -780,6 +849,10 @@ class Pipeline:
             try:
                 async for cmd in gen:
                     received = True
+                    heard = getattr(self.planner, "understood", "")
+                    if heard and heard != shown:
+                        shown = heard
+                        self._emit("working", "Anladım: " + heard)
                     self._progress.mark(getattr(self.planner, "part", 0))
                     if cmd.verb != "done" and self._uac_open():
                         notes.append(RECOVERY_MESSAGES["dialog"])   # UAC/güvenlik penceresine asla dokunma
@@ -894,6 +967,7 @@ class Pipeline:
                     except (AllProvidersFailed, ProviderError):
                         missing, unchecked = None, True
                     if missing:
+                        self._forget_plan(text)
                         missing_note = "Tam bitiremedim, kalan: " + ("(gizlendi)" if secret_reason(missing) else missing[:100])
                         deeds_then = _deeds(steps)
                         failure = f"Kontrol: iş tamamlanmamış — {missing}"

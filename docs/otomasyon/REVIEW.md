@@ -1,5 +1,22 @@
 # REVIEW (kontrolcü yazar; en yeni hüküm en üstte)
 
+## 2026-12-22 (3. tur, 1) — Hüküm: DÜZELT. Bu değişiklikler: **VERİLMESİN** (Z1, Z2). Son commit b9933eb hâlâ verilebilir. Döngü yeniden açık.
+
+Kapsam: commit edilmemiş duzelt.py ve pipeline/planner/providers/api değişiklikleri. Kanıt: pytest **1073 passed**; ayrıca 39 cümle ve 14 akış sahte modelle denendi. Gerçek model, mikrofon, Windows denenmedi; "daha zeki" iddiası ÖLÇÜLMEDİ.
+
+### ENGELLEYENLER (yeni, denendi)
+- **Z1. "hayır/yok/yanlış" ile başlayan normal cümle kesiliyor** (önceki istek varsa): "hayır gelemem yaz" -> "gelemem" yazılıyor; "hayır düğmesine bas" -> "düğmesi" aranıyor (eskiden doğru: "hayır"); "yanlış cevapları göster" -> "cevapları göster"; "yok olan dosyayı bul" -> "olan dosyayı bul".
+- **Z2. "deyince/dersem" geçen istek yapılmayıp kalıcı öğrenme sanılıyor:** "youtube'u aç sonra ben dur dersem durdur", "annem gel deyince gittim yaz", "siri deyince çıkan pencereyi kapat". Sondaki "yap" da düşüyor ("... işlem yap" -> "... işlem").
+
+### ÖNEMLİ (engellemez)
+- Z3. "dur" yolu: "hayır durdur hepsini" ve "kes artık deyince dur" ile öğrenilen söz "Durduruldu" diyor ama hiçbir şeyi durdurmuyor (zamanlayıcı 1 -> 1). Düz "durdur hepsini" durduruyor.
+- Yanlış plan önbelleği (eski hata): model `done` yazmazsa, kontrol EKSİK dese bile plan kaydediliyor ve aynı cümlede yeniden çalışıyor.
+- fix_heard: "krom jant ara" -> "chrome jant ara"; "abime yutup aç dedim yaz" ve "panoya kopyala krom elementi" metinleri değişiyor.
+- Anahtarsız "bir de tarkan ara" artık çalışmıyor (kural yolu bırakılıyor, yedek yok).
+
+### Tutanlar
+Öğrenilen söz onayı aşmıyor (sil, pencere kapatma soruldu), parola öğrenilmiyor, "bu sayfayı oku" kilidi sürüyor. Groq 429 -> NVIDIA geçişinde önceki istekler NVIDIA'ya gitmedi. "Hayır mesajı gönderme" yasağı metinde korunuyor.
+
 ## 2026-12-22 (2. gece, 6) — Hüküm: M1 KABUL. Sürüm: **VERİLEBİLİR** (deneme sürümü)
 
 Kapsam: 2bae1f6. Kanıt: pytest **1049 passed**; 20 senaryo sahte model/arka uçla çalıştırıldı. safety.py değişmedi.

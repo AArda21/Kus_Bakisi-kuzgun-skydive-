@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 
 from .commands import Command, format_command, parse_line, looks_like_command
 from .parts import split_parts
-from .providers import ProviderChain
+from .providers import EFFORT, ProviderChain
 from .router import is_read_only, opens_then_reads
 from .state import ScreenState
 from .textnorm import normalize
@@ -62,6 +62,16 @@ Sayfada ne olduğunu bilmiyorsan `read` yaz ve orada DUR (başka komut yazma); s
 
 Uzun/dağınık cümlelerde (virgül, "sonra", "ve", "şunu yap" ile bağlı) önce niyeti çıkar: hangi uygulama/site, hangi kutu/düğme, ne yazılacak, ne yapılacak. "Ekranıma bak / ekranı izle / ekrandan bul" gibi ifadeler, hedefi ekranda görerek bulmak demektir: öğe listesi gözlemlerde yoksa önce list_controls yaz ve DUR; varsa adı oradan alıp click_name ile tıkla; ad bulunamazsa look. Sitede arama için adres biliyorsan open ile doğrudan arama adresini aç. Her adımı yaz, hiçbirini atlama; "tamam mı" diye sorma. Zararsız işlerde (arama, tıklama, yazma, kaydırma) onay isteme; onay yalnızca sistem zaten sorarsa gelir.
 
+Konuşma dilini çöz:
+- Dolgu sözlerini (ya, şey, hani, bi, işte, yani, bana, bakayım) yok say.
+- Kullanıcı sözünü düzeltirse ("yok pardon", "hayır onu değil", "vazgeçtim") yalnızca SON hâlini yap.
+- "X değil Y", "X yerine Y", "X'i açma Y'yi aç": yalnızca Y yapılır, X hiç yapılmaz.
+- "önce A sonra B" ve "B'den önce A": her zaman A önce.
+- Olumsuz fiil (gönderme, kapatma, yazma, tıklama) o işi YAPMA demektir.
+- Yazım/duyma hatalarını anlamına göre düzelt; ama yazılacak metni aynen yaz.
+- "en son/en alttaki/ikinci/şu mavi olan" gibi tarifleri gözlemdeki adlarla eşleştir; adı bilmiyorsan önce list_controls.
+- İstenen şey belirsizse en olası ZARARSIZ yorumu yap; tahmin gönderme, silme, satın alma gerektiriyorsa `done` yaz.
+
 Örnek:
 İstek: github'a git ve ilk deponun sayfasını aç
 open https://github.com
@@ -79,6 +89,16 @@ done
 launch notepad
 notepad_write Bugünün tarihi
 done
+
+İstek: ya bana youtubedan şey aç neydi tarkan yok pardon barış manço aç ilk videoyu
+open https://www.youtube.com/results?search_query=barış+manço
+click_nth 1
+done
+
+İstek: şu sekmeyi kapatma da yenisinde trendyolda siyah ayakkabı bak
+tab new
+open https://www.trendyol.com/sr?q=siyah+ayakkabı
+done
 """
 
 
@@ -92,6 +112,13 @@ click <metin>, click_name <ad>, click_nth <n>, scroll up|down. Her satıra bir k
 Yazma, gönderme ve silme yetkin yok."""
 
 
+def is_hard(text: str) -> bool:
+    """Uzun ya da dolambaçlı cümle: modele daha çok düşünme payı verilir."""
+    w = normalize(text).split()
+    return len(w) >= 12 or len(split_parts(text)) >= 3 or bool(set(w) & {"pardon", "değil", "yerine", "hariç", "eğer", "önce", "hani", "vazgeçtim"})
+
+
+_UNDERSTOOD = re.compile(r"^\s*#+\s*anlad[ıi](?:ğ[ıi])?m\s*:\s*(.+)$", re.I)
 _PART_MARK = re.compile(r"^\s*#+\s*(\d)\b")
 
 
@@ -109,11 +136,21 @@ class PlanCache:
         raw = self._data.get(key)
         return [Command(v, a) for v, a in raw] if raw else None
 
+    def drop(self, text: str) -> None:
+        """Kullanıcı "yanlış anladın" dedi: bu cümlenin kayıtlı planlarını sil."""
+        head = normalize(text) + "|"
+        for k in [k for k in self._data if k.startswith(head)]:
+            del self._data[k]
+        self._flush()
+
     def put(self, key: str, cmds: list[Command]) -> None:
         self._data.pop(key, None)
         self._data[key] = [[c.verb, c.arg] for c in cmds]
         while len(self._data) > self.max_items:
             self._data.pop(next(iter(self._data)))
+        self._flush()
+
+    def _flush(self) -> None:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self.path.write_text(json.dumps(self._data, ensure_ascii=False), encoding="utf-8")
@@ -133,20 +170,25 @@ class Planner:
         self.bad_line = ""         # komut gibi görünen ama çözülemeyen ilk satır; sonrası çalıştırılmaz
         self.part = 0              # modelin son yazdığı "# n" parça işareti
         self.verify_ran = False
+        self.understood = ""       # modelin "# Anladım: …" satırı (yalnızca ekranda gösterilir)
+        self.recent = ""           # bu istek öncekine gönderme yapıyorsa son istekler
         self.withheld = False      # ekran gözlemi gizlilik nedeniyle modele verilmedi
 
     async def plan(self, text: str, state: ScreenState, failure: str | None = None,
                    history: list[tuple[Command, str]] | None = None) -> AsyncIterator[Command]:
-        self.bad_line, self.withheld, self.part = "", False, 0
+        self.bad_line, self.withheld, self.part, self.understood = "", False, 0, ""
         key = _cache_key(text, state)
         readonly = is_read_only(text)
-        if not readonly and failure is None and not history:
+        if not readonly and failure is None and not history and not self.recent:
             cached = self.cache.get(key)
             if cached:
                 for c in cached:
                     yield c
                 return
         head = f"İstek: {text}"
+        hard = is_hard(text) and not readonly
+        if hard and not history and failure is None:
+            head += "\nİlk satıra `# Anladım: <isteğin tek kısa cümlesi>` yaz, sonra komutlara geç."
         parts = split_parts(text)
         if len(parts) > 1 and not readonly:
             head += ("\nParçalar (yalnızca yol gösterir, İstek geçerlidir): " + " ".join(f"{i}) {p}" for i, p in enumerate(parts, 1))
@@ -167,10 +209,13 @@ class Planner:
             full += f"\n\nÖnceki plan şu adımda başarısız oldu: {failure}{end}"
             safe += f"\n\nÖnceki plan şu adımda başarısız oldu: {failure.split()[0]}{end}"
         safe_user = head + safe + hidden
+        if self.recent:      # önceki cümleler eğitimde kullanan sağlayıcıya gitmez (safe_user'da yok)
+            head = f"Az önceki istekler (yalnızca \"onu/orada/bir de\" gibi göndermeleri çözmek için, yeniden yapma):\n{self.recent}\n\n{head}"
         user = f"{head}\n\nEkran durumu:\n{state.summary()}{full}{user_obs}"
         cmds: list[Command] = []
         buf = ""
         prompt = (READ_PROMPT + (READ_OPEN if opens_then_reads(text) else READ_ONLY)) if readonly else SYSTEM_PROMPT
+        EFFORT.set("medium" if hard else "low")
         async for chunk in self.chain.stream(prompt, user, safe_user=safe_user):
             buf += chunk
             while "\n" in buf:
@@ -178,6 +223,10 @@ class Planner:
                 m = _PART_MARK.match(line)
                 if m:
                     self.part = int(m.group(1))
+                    continue
+                m = _UNDERSTOOD.match(line)
+                if m:
+                    self.understood = m.group(1).strip()[:120]
                     continue
                 c = parse_line(line)
                 if c:
@@ -195,7 +244,7 @@ class Planner:
         if c:
             cmds.append(c)
             yield c
-        if (cmds and not readonly and failure is None and not history
+        if (cmds and not readonly and failure is None and not history and not self.recent
                 and all(c.verb in {"open", "search", "switch_tab", "scroll", "done"} for c in cmds)):
             self.cache.put(key, cmds)
 
@@ -214,6 +263,7 @@ class Planner:
         user = f"İstek: {text}\n\nYapılan adımlar:\n{steps}\n\nEkran durumu:\n{state.summary()}"
         safe = f"İstek: {text}\n\nYapılan adımlar:\n{safe_steps}"
         out = ""
+        EFFORT.set("low")
         chain = self.chain
         if hasattr(chain, "providers"):
             # Ekranı göremeyen (eğiten) sağlayıcı kanıtsız "EKSİK" derdi; o zaman kontrol hiç yapılmaz.

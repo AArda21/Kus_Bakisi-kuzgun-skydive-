@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from contextvars import ContextVar
 import json
 import os
 from typing import AsyncIterator, Mapping, Protocol
@@ -22,10 +23,14 @@ class RateLimited(ProviderError):
         self.retry_after = retry_after
 
 
+# Planlayıcı zor cümlede "medium" yapar; düşünme yalnızca destekleyen modelde artar.
+EFFORT: ContextVar[str] = ContextVar("kus_effort", default="low")
+
+
 def reasoning_options(name: str, model: str) -> dict:
     """Düşünen modeller: planı geciktirmesin, düşünce metni komut sanılmasın."""
     if "gpt-oss" in model:
-        return {"reasoning_effort": "low", **({"include_reasoning": False} if name == "groq" else {})}
+        return {"reasoning_effort": EFFORT.get(), **({"include_reasoning": False} if name == "groq" else {})}
     if name == "groq" and "qwen3" in model:
         return {"reasoning_effort": "none"}
     return {}
@@ -97,7 +102,7 @@ class OpenAICompatProvider:
         think = ThinkFilter()
         headers = {"Authorization": f"Bearer {self.api_key}"}
         try:
-            async with httpx.AsyncClient(transport=self._transport, timeout=self._timeout) as client:
+            async with httpx.AsyncClient(transport=self._transport, timeout=self._timeout if EFFORT.get() == "low" else max(self._timeout, 20.0)) as client:
                 async with client.stream("POST", f"{self.base_url}/chat/completions",
                                          json=body, headers=headers) as resp:
                     if resp.status_code == 429:
